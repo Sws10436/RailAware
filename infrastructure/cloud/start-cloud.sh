@@ -208,7 +208,9 @@ java \
     -XX:+UseSerialGC \
     -XX:ActiveProcessorCount=1 \
     -Djava.library.path=/opt/dynamodb/DynamoDBLocal_lib \
-    -jar /opt/dynamodb/DynamoDBLocal.jar \
+    -Djava.net.preferIPv4Stack=true \
+    --class-path "/opt/dynamodb/DynamoDBLocal.jar:/opt/dynamodb/DynamoDBLocal_lib/*" \
+    /opt/dynamodb/LoopbackDynamoDB.java \
     -sharedDb \
     -disableTelemetry \
     -port 8000 \
@@ -314,6 +316,58 @@ kill -0 "$DB_PID" 2>/dev/null \
 # ----------------------------------------------------------
 # Start the Express application.
 # ----------------------------------------------------------
+
+
+log "Verifying database socket isolation"
+
+node <<'RAILAWARE_SOCKET_CHECK'
+const fs = require("node:fs");
+
+const expectedPort = (8000).toString(16)
+    .toUpperCase()
+    .padStart(4, "0");
+
+const expectedAddress = "0100007F";
+
+function readListeners(file) {
+    if (!fs.existsSync(file)) {
+        return [];
+    }
+
+    return fs.readFileSync(file, "utf8")
+        .trim()
+        .split("\n")
+        .slice(1)
+        .map(line => line.trim().split(/\s+/))
+        .filter(fields => fields[3] === "0A")
+        .map(fields => fields[1])
+        .filter(address => address.endsWith(
+            ":" + expectedPort
+        ));
+}
+
+if (!fs.existsSync("/proc/net/tcp")) {
+    throw new Error("Linux socket inspection unavailable");
+}
+
+const ipv4 = readListeners("/proc/net/tcp");
+const ipv6 = readListeners("/proc/net/tcp6");
+
+if (
+    ipv4.length !== 1 ||
+    ipv4[0] !== expectedAddress + ":" + expectedPort ||
+    ipv6.length !== 0
+) {
+    throw new Error(
+        "Unsafe database listener: " +
+        JSON.stringify({ ipv4, ipv6 })
+    );
+}
+
+console.log(
+    "[RailAware] VERIFIED: Database listens only on 127.0.0.1:8000"
+);
+RAILAWARE_SOCKET_CHECK
 
 log "Releasing temporary startup listener"
 

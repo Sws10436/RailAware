@@ -48,7 +48,7 @@ FROM node:22.19.0-bookworm-slim AS database-base
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        openjdk-17-jre-headless \
+        openjdk-17-jdk-headless \
         ca-certificates \
         curl \
         tini \
@@ -153,6 +153,7 @@ COPY --from=frontend-build --chown=node:node \
 COPY --from=database-build --chown=node:node \
     /opt/database-seed /opt/database-seed
 
+COPY infrastructure/cloud/LoopbackDynamoDB.java /opt/dynamodb/LoopbackDynamoDB.java
 COPY infrastructure/cloud/start-cloud.sh \
     /usr/local/bin/start-cloud.sh
 

@@ -28,6 +28,7 @@
 !infrastructure/cloud/
 !infrastructure/cloud/bootstrap_database.py
 !infrastructure/cloud/start-cloud.sh
+!infrastructure/cloud/LoopbackDynamoDB.java
 !infrastructure/dynamodb/
 !infrastructure/dynamodb/table.json
 
