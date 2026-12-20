@@ -112,8 +112,16 @@ export function AlternativesPage() {
                       <Icon className="w-3.5 h-3.5" />
                       {alt.alternativeType.replace(/_/g, ' ')}
                     </span>
-                    <span className="text-xs font-bold text-[#10B981]">
-                      {alt.feasibilityStatus} · Rank {alt.rankScore}/100
+                    <span className={`text-xs font-bold ${
+                      alt.feasibilityStatus === 'UNVERIFIED'
+                        ? 'text-amber-700'
+                        : alt.feasibilityStatus === 'NOT_FEASIBLE'
+                          ? 'text-red-700'
+                          : alt.feasibilityStatus === 'TIGHT'
+                            ? 'text-orange-700'
+                            : 'text-emerald-700'
+                    }`}>
+                      {alt.feasibilityStatus} · Rule-based rank {Math.round(alt.rankScore)}/100
                     </span>
                   </div>
 

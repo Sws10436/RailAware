@@ -31,8 +31,29 @@ export const alternativeService = {
     const hasCoords = (st: { latitude: number; longitude: number } | null | undefined) =>
       Boolean(st && (st.latitude !== 0 || st.longitude !== 0));
 
-    const effectiveArrivalIso =
-      previousLeg.predictedArrival || previousLeg.estimatedArrival || previousLeg.scheduledArrival;
+    const arrivalEstimate =
+      previousLeg.predictedArrival ||
+      previousLeg.estimatedArrival ||
+      previousLeg.scheduledArrival;
+
+    const arrivalEstimateMs = Date.parse(arrivalEstimate);
+
+    const effectiveArrivalIso = new Date(
+      Math.max(
+        Date.now(),
+        Number.isFinite(arrivalEstimateMs)
+          ? arrivalEstimateMs
+          : Date.now(),
+      ),
+    ).toISOString();
+
+    const canVerifyConnectingTrain =
+      nextLeg.isLiveVerified === true &&
+      !nextLeg.isStale &&
+      nextLeg.trainStatus !== 'CANCELLED' &&
+      nextLeg.trainStatus !== 'UNKNOWN' &&
+      nextLeg.trainStatus !== 'STALE' &&
+      nextLeg.trainStatus !== 'ARRIVED';
 
     // 1. Taxi / Road transport: either to different departure station OR to subsequent stop of nextLeg
     let taxiTargetStationCode = connection.departureStationCode;
@@ -41,13 +62,29 @@ export const alternativeService = {
 
     // If same station transfer or already missed at connecting station, check next downstream stop of nextLeg
     const nextStopCandidate = (() => {
-      if (!nextSchedule) return null;
+      if (
+        !nextSchedule ||
+        !canVerifyConnectingTrain ||
+        nextSchedule.dataSource === 'HISTORICAL_TIMETABLE'
+      ) {
+        return null;
+      }
       const idx = nextSchedule.stationSequence.findIndex(
         (s) => s.stationCode.toUpperCase() === nextLeg.boardingStationCode.toUpperCase(),
       );
       if (idx >= 0 && idx + 1 < nextSchedule.stationSequence.length) {
         const downstream = nextSchedule.stationSequence[idx + 1];
-        if (downstream.stationCode !== nextLeg.destinationStationCode || nextSchedule.stationSequence.length > idx + 1) {
+        const destinationIdx =
+          nextSchedule.stationSequence.findIndex(
+            (stop) =>
+              stop.stationCode.toUpperCase() ===
+              nextLeg.destinationStationCode.toUpperCase(),
+          );
+
+        if (
+          destinationIdx > idx + 1 &&
+          downstream.scheduledDeparture
+        ) {
           return downstream;
         }
       }
@@ -153,8 +190,28 @@ export const alternativeService = {
           mode: 'DRIVING',
         });
 
-        const baseDate = nextLeg.boardingDate;
-        const downstreamDepIso = `${baseDate}T${nextStopCandidate.scheduledDeparture}:00.000Z`;
+        const boardingStop =
+          nextSchedule?.stationSequence.find(
+            (stop) =>
+              stop.stationCode.toUpperCase() ===
+              nextLeg.boardingStationCode.toUpperCase(),
+          );
+
+        const daySpan = Math.max(
+          0,
+          nextStopCandidate.dayOffset -
+            (boardingStop?.dayOffset ?? 0),
+        );
+
+        const baseDate = new Date(
+          Date.parse(
+            `${nextLeg.boardingDate}T00:00:00.000Z`,
+          ) + daySpan * 86400000,
+        ).toISOString().slice(0, 10);
+
+        const downstreamDepIso = new Date(
+          `${baseDate}T${nextStopCandidate.scheduledDeparture}:00+05:30`,
+        ).toISOString();
         const passengerReachIso = addMinutes(effectiveArrivalIso, roadToNext.durationMinutes + 15);
         const catchMargin = diffMinutes(downstreamDepIso, passengerReachIso);
 
@@ -239,23 +296,79 @@ export const alternativeService = {
       }
     }
 
-    // 4. Alternative trains departing from connection station
+    // 4. Alternative trains departing from connection station.
+    const effectiveArrivalMs = Date.parse(effectiveArrivalIso);
+
+    const earliestRailDepartureIso = addMinutes(
+      new Date(
+        Math.max(
+          Date.now(),
+          Number.isFinite(effectiveArrivalMs)
+            ? effectiveArrivalMs
+            : Date.now(),
+        ),
+      ).toISOString(),
+      connection.minimumRequiredTransferMinutes,
+    );
+
     const altTrains = await trainProvider.findAlternativeTrainsBetween({
       originStationCode: connection.departureStationCode,
       destinationStationCode: nextLeg.destinationStationCode,
-      earliestDepartureIso: addMinutes(effectiveArrivalIso, connection.minimumRequiredTransferMinutes),
+      earliestDepartureIso: earliestRailDepartureIso,
     });
+
+    let historicalAlternativeCount = 0;
 
     for (const tr of altTrains) {
       if (tr.trainNumber === nextLeg.trainNumber) continue;
-      const durationMin = Math.max(30, diffMinutes(tr.scheduledArrival, tr.scheduledDeparture));
+
+      const isHistorical =
+        tr.dataSource === 'HISTORICAL_TIMETABLE';
+
+      if (
+        isHistorical &&
+        (
+          connection.requiresStationChange ||
+          connection.arrivalStationCode.toUpperCase() !==
+            connection.departureStationCode.toUpperCase()
+        )
+      ) {
+        // Historical rail candidates cannot establish
+        // cross-station transfer feasibility.
+        continue;
+      }
+
+      const durationMin = diffMinutes(
+        tr.scheduledArrival,
+        tr.scheduledDeparture,
+      );
+
+      if (!Number.isFinite(durationMin) || durationMin <= 0) {
+        continue;
+      }
+
+      if (isHistorical) {
+        if (historicalAlternativeCount >= 5) continue;
+        historicalAlternativeCount++;
+      }
+
+      const departureIst = new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).format(new Date(tr.scheduledDeparture));
       candidates.push({
         alternativeId: uuidv4(),
         journeyId,
         connectionId: connection.connectionId,
         alternativeType: 'ALTERNATIVE_TRAIN',
         title: `Train ${tr.trainNumber} — ${tr.trainName}`,
-        summary: `Alternative rail service from ${tr.departureStationCode} to ${tr.destinationStationCode} departing ${new Date(tr.scheduledDeparture).toISOString().slice(11, 16)} UTC.`,
+        summary: isHistorical
+          ? `Historical timetable candidate from ${tr.departureStationCode} to ${tr.destinationStationCode}, nominal departure ${departureIst} IST. Current operation and availability are not verified.`
+          : `Unverified alternative rail service from ${tr.departureStationCode} to ${tr.destinationStationCode}, departing ${departureIst} IST.`,
         originStationCode: tr.departureStationCode,
         originName: connection.departureStationName,
         destinationStationCode: tr.destinationStationCode,
@@ -265,19 +378,33 @@ export const alternativeService = {
         estimatedDurationMinutes: durationMin,
         transferCount: 0,
         feasibilityStatus: 'UNVERIFIED',
-        confidenceScore: 0.75,
+        confidenceScore: isHistorical ? 0 : 0.75,
         rankScore: 0,
         provider: tr.dataSource,
         isMockData: tr.isMockData,
         metadata: {
           trainNumber: tr.trainNumber,
           trainName: tr.trainName,
-          seatAvailabilityNote:
-            'Seat availability is NOT verified by a live railway booking provider. Check IRCTC/NTES before travelling.',
+          seatAvailabilityNote: isHistorical
+            ? 'Historical 2017 timetable only. Current schedule, operating days, cancellations, platforms and seat availability are NOT verified. Check IRCTC/NTES before travelling.'
+            : 'Seat availability is NOT verified by a live railway booking provider. Check IRCTC/NTES before travelling.',
           bookingUrl: `https://www.irctc.co.in/nget/train-search`,
         },
         createdAt: nowIso,
       });
+    }
+
+    for (const candidate of candidates) {
+      if (
+        candidate.isMockData ||
+        candidate.alternativeType !== 'ALTERNATIVE_TRAIN'
+      ) {
+        candidate.feasibilityStatus = 'UNVERIFIED';
+        candidate.confidenceScore = 0;
+
+        candidate.summary +=
+          ' Advisory estimate only. Actual transport availability and connection feasibility are not verified.';
+      }
     }
 
     if (candidates.length > 0) {

@@ -4,6 +4,7 @@ import { trainProvider } from '../integrations/train-provider/trainProvider';
 import { journeyRepository } from '../repositories/journeyRepository';
 import { JourneyAggregate } from '../types/domain';
 import { logger } from '../utils/logger';
+import { ArrivalObservationSchema } from '../integrations/ml-provider/mlContracts';
 
 export interface TrainMonitorEvent {
   detailType?: string;
@@ -35,6 +36,7 @@ export async function handler(event: TrainMonitorEvent = {}): Promise<{ processe
 
     for (const leg of agg.legs) {
       const snapshot = await trainProvider.getTrainRunningStatus({
+        journeyId: journey.journeyId,
         trainNumber: leg.trainNumber,
         boardingDate: leg.boardingDate,
         scheduledDeparture: leg.scheduledDeparture,
@@ -50,6 +52,34 @@ export async function handler(event: TrainMonitorEvent = {}): Promise<{ processe
       const previousDelay = leg.delayMinutes;
       const delayIncreased = snapshot.delayMinutes >= previousDelay + 15 && snapshot.delayMinutes > 10;
 
+      const observationResult =
+        ArrivalObservationSchema.safeParse(
+          snapshot.arrivalObservation,
+        );
+
+      const observation = observationResult.success
+        ? observationResult.data
+        : undefined;
+
+      const observationAgeMinutes = observation
+        ? (Date.now() - Date.parse(observation.observedAt)) / 60000
+        : Number.POSITIVE_INFINITY;
+
+      const acceptedObservation =
+        observation &&
+        snapshot.isLiveVerified &&
+        !snapshot.isStale &&
+        observation.source === 'VERIFIED_RAILWAY_FEED' &&
+        observation.features.train_number === leg.trainNumber &&
+        observation.features.station_code === leg.destinationStationCode &&
+        observation.boardingDate === leg.boardingDate &&
+        Date.parse(observation.scheduledArrival) ===
+          Date.parse(leg.scheduledArrival) &&
+        observationAgeMinutes >= 0 &&
+        observationAgeMinutes <= 10
+          ? observation
+          : undefined;
+
       await journeyRepository.saveLeg({
         ...leg,
         previousPlatform: platformChanged ? previousPlatform : leg.previousPlatform,
@@ -63,6 +93,7 @@ export async function handler(event: TrainMonitorEvent = {}): Promise<{ processe
         isLiveVerified: snapshot.isLiveVerified,
         isStale: snapshot.isStale,
         lastUpdatedAt: snapshot.lastUpdatedAt,
+        arrivalObservation: acceptedObservation,
       });
 
       if (platformChanged) {

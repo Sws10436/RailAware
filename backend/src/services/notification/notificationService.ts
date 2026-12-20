@@ -65,7 +65,7 @@ export const notificationService = {
     const shouldSms =
       prefs.smsEnabled && (payload.riskLevel === 'HIGH' || payload.riskLevel === 'CRITICAL');
 
-    if (shouldSms) {
+    if (shouldSms && env.snsMode === 'aws' && snsClient) {
       channels.push('SNS_SMS');
     }
 

@@ -29,7 +29,7 @@ export function JourneyMap({
   selectedAlternative?: AlternativeOption | null;
 }) {
   const mapRef = useRef<HTMLDivElement | null>(null);
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
+  const apiKey = import.meta.env.VITE_DEMO_MODE === 'true' ? undefined : (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined);
   const [mapsReady, setMapsReady] = useState(false);
 
   const stationMap = new Map(stations.map((s) => [s.stationCode.toUpperCase(), s]));
@@ -189,7 +189,7 @@ export function JourneyMap({
       <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Navigation className="w-4 h-4 text-[#4338CA]" />
-          <h3 className="text-sm font-semibold text-[#0F172A]">Route & Live Location Map</h3>
+          <h3 className="text-sm font-semibold text-[#0F172A]">{import.meta.env.VITE_DEMO_MODE === 'true' ? 'Illustrative Journey Route' : 'Route & Live Location Map'}</h3>
         </div>
         <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#EEF2FF] text-[#4338CA]">
           {apiKey && mapsReady && hasFullGeoCorridor
@@ -324,7 +324,7 @@ export function JourneyMap({
             </div>
             {!apiKey && (
               <span className="text-[11px] text-slate-400">
-                Set VITE_GOOGLE_MAPS_API_KEY for live map tiles
+                {import.meta.env.VITE_DEMO_MODE === 'true' ? 'Illustrative route only; not live navigation.' : 'Set VITE_GOOGLE_MAPS_API_KEY for live map tiles'}
               </span>
             )}
           </div>

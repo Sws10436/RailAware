@@ -7,6 +7,7 @@ import { setDevTrainSimulation, TrainSimulationOverride } from '../../integratio
 import { journeyRepository } from '../../repositories/journeyRepository';
 import { JourneyAggregate } from '../../types/domain';
 import { logger } from '../../utils/logger';
+import { badRequest } from '../../utils/errors';
 import { journeyService } from '../journey/journeyService';
 
 let schedulerHandle: NodeJS.Timeout | null = null;
@@ -79,8 +80,32 @@ export const monitoringService = {
       override: TrainSimulationOverride | null;
     },
   ): Promise<JourneyAggregate> {
-    await journeyService.getUserJourney(userId, journeyId);
-    setDevTrainSimulation(params.trainNumber, params.boardingDate, params.override);
+    const aggregate = await journeyService.getUserJourney(
+      userId,
+      journeyId,
+    );
+
+    const trainNumber = params.trainNumber.trim();
+
+    const matchingLeg = aggregate.legs.some(
+      (leg) =>
+        leg.trainNumber.trim() === trainNumber &&
+        leg.boardingDate === params.boardingDate,
+    );
+
+    if (!matchingLeg) {
+      throw badRequest(
+        'The simulated train and boarding date must belong to this journey.',
+        'INVALID_SIMULATION_TARGET',
+      );
+    }
+
+    setDevTrainSimulation(
+      trainNumber,
+      params.boardingDate,
+      params.override,
+      journeyId,
+    );
     await trainMonitorHandler({ detail: { journeyId } });
     return journeyService.getUserJourney(userId, journeyId);
   },

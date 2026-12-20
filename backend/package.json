@@ -14,7 +14,7 @@
     "@aws-sdk/client-eventbridge": "^3.750.0",
     "@aws-sdk/client-sns": "^3.750.0",
     "@aws-sdk/lib-dynamodb": "^3.750.0",
-    "@supabase/supabase-js": "2.49.4",
+    "@supabase/supabase-js": "2.120.1",
     "axios": "^1.8.4",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
@@ -24,7 +24,7 @@
     "jsonwebtoken": "^9.0.2",
     "pg": "^8.23.1",
     "uuid": "^11.1.0",
-    "zod": "^3.24.2"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",

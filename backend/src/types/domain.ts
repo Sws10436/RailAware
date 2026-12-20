@@ -73,7 +73,7 @@ export interface TrainSchedule {
   sourceStation: string;
   destinationStation: string;
   stationSequence: TrainStop[];
-  dataSource: 'MOCK_PROVIDER' | 'EXTERNAL_RAIL_API' | 'SUPABASE_CATALOG';
+  dataSource: 'MOCK_PROVIDER' | 'EXTERNAL_RAIL_API' | 'SUPABASE_CATALOG' | 'HISTORICAL_TIMETABLE';
   isLiveVerified: boolean;
   lastUpdated: string;
 }
@@ -92,7 +92,31 @@ export interface Journey {
   updatedAt: string;
 }
 
+export interface StationArrivalObservation {
+  source: 'VERIFIED_RAILWAY_FEED' | 'HISTORICAL_REPLAY';
+  observedAt: string;
+  scheduledArrival: string;
+  boardingDate: string;
+
+  features: {
+    train_number: string;
+    station_code: string;
+    previous_station_code: string;
+    railway_zone: string;
+    station_sequence: number;
+    distance_km: number;
+    segment_distance_km: number;
+    scheduled_segment_min: number;
+    previous_delay_min: number;
+    previous_departure_hour: number;
+    scheduled_hour: number;
+    weekday: number;
+    is_weekend: number;
+  };
+}
+
 export interface JourneyLeg {
+  arrivalObservation?: StationArrivalObservation;
   legId: string;
   journeyId: string;
   legSequence: number;
@@ -147,6 +171,22 @@ export interface Connection {
 }
 
 export interface PredictionRecord {
+  etaModelVersion?: string;
+  etaPredictionSource?: string;
+  etaPredictionMethod?: string;
+  etaIsTrainedModelPrediction?: boolean;
+  etaIsMockPrediction?: boolean;
+  etaConfidenceIsCalibrated?: boolean;
+  etaWarning?: string;
+  arrivalP10?: string;
+  arrivalP50?: string;
+  arrivalP90?: string;
+  p10DelayMinutes?: number;
+  p50DelayMinutes?: number;
+  p90DelayMinutes?: number;
+  riskPredictionMethod?: string;
+  riskProbabilityIsCalibrated?: boolean;
+  isLiveDataVerified?: boolean;
   predictionId: string;
   journeyId: string;
   connectionId: string;

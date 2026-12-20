@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { TrainSearchPlanner } from '../components/TrainSearchPlanner';
+import PrebookingRiskCard from '../components/PrebookingRiskCard';
 import { extractApiError, journeyApi, trainApi, type CreateLegPayload } from '../services/api';
 import type { Station, TrainSchedule } from '../types';
 
@@ -35,7 +36,7 @@ interface ConnectionSetting {
   requiresStationChange: boolean;
 }
 
-const todayIso = new Date().toISOString().slice(0, 10);
+const todayIso = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 
 function emptyLeg(date = todayIso): DraftLeg {
   return {
@@ -172,7 +173,7 @@ export function CreateJourneyPage() {
         arrivalDate: journeyDate,
         arrivalTime: '10:30',
         platform: '4',
-        pnr: '4218903412',
+        pnr: '',
         bookingStatus: 'CONFIRMED',
       },
       {
@@ -187,7 +188,7 @@ export function CreateJourneyPage() {
         arrivalDate: journeyDate,
         arrivalTime: '13:45',
         platform: '3',
-        pnr: '4512098711',
+        pnr: '',
         bookingStatus: 'CONFIRMED',
       },
       {
@@ -202,7 +203,7 @@ export function CreateJourneyPage() {
         arrivalDate: journeyDate,
         arrivalTime: '19:10',
         platform: '2',
-        pnr: '4901223344',
+        pnr: '',
         bookingStatus: 'CONFIRMED',
       },
     ];
@@ -222,10 +223,10 @@ export function CreateJourneyPage() {
     destinationStationCode: l.destinationStationCode.toUpperCase(),
     destinationStationName: l.destinationStationName,
     boardingDate: l.boardingDate,
-    scheduledDeparture: `${l.boardingDate}T${l.departureTime}:00.000Z`,
-    scheduledArrival: `${l.arrivalDate}T${l.arrivalTime}:00.000Z`,
+    scheduledDeparture: new Date(`${l.boardingDate}T${l.departureTime}:00+05:30`).toISOString(),
+    scheduledArrival: new Date(`${l.arrivalDate}T${l.arrivalTime}:00+05:30`).toISOString(),
     platform: l.platform || undefined,
-    pnr: l.pnr || undefined,
+    pnr: import.meta.env.VITE_DEMO_MODE === 'true' ? undefined : (l.pnr || undefined),
     bookingStatus: l.bookingStatus,
     distanceKm: l.distanceKm,
   });
@@ -506,7 +507,7 @@ export function CreateJourneyPage() {
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Departure (UTC)
+                        Departure (IST)
                       </label>
                       <input
                         type="time"
@@ -518,7 +519,7 @@ export function CreateJourneyPage() {
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Arrival (UTC)
+                        Arrival (IST)
                       </label>
                       <div className="flex gap-2">
                         <input
@@ -552,13 +553,14 @@ export function CreateJourneyPage() {
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        PNR (optional)
+                        {import.meta.env.VITE_DEMO_MODE === 'true' ? 'PNR disabled in demo' : 'PNR (optional)'}
                       </label>
                       <input
                         type="text"
-                        value={leg.pnr}
+                        value={import.meta.env.VITE_DEMO_MODE === 'true' ? '' : leg.pnr}
+                        disabled={import.meta.env.VITE_DEMO_MODE === 'true'}
                         onChange={(e) => updateLeg(idx, { pnr: e.target.value })}
-                        placeholder="10-digit PNR"
+                        placeholder={import.meta.env.VITE_DEMO_MODE === 'true' ? 'Do not enter real PNR' : '10-digit PNR'}
                         className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
                       />
                     </div>
@@ -677,8 +679,8 @@ export function CreateJourneyPage() {
                       Leg {i + 1}: {l.trainNumber} — {l.trainName}
                     </div>
                     <div className="text-xs text-slate-600">
-                      {l.boardingStationName} ({l.boardingStationCode}) {l.departureTime} UTC →{' '}
-                      {l.destinationStationName} ({l.destinationStationCode}) {l.arrivalTime} UTC
+                      {l.boardingStationName} ({l.boardingStationCode}) {l.departureTime} IST →{' '}
+                      {l.destinationStationName} ({l.destinationStationCode}) {l.arrivalTime} IST
                     </div>
                   </div>
                 </div>
@@ -695,6 +697,73 @@ export function CreateJourneyPage() {
             ))}
           </div>
 
+          {legs.length >= 2 && (
+            <div className="space-y-4 border-t border-slate-200 pt-5">
+              <div>
+                <h3 className="text-base font-bold text-[#0B1D39]">
+                  Historical ML Connection Assessment
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  Review historical risk for each connection before confirming your journey.
+                </p>
+              </div>
+
+              {legs.slice(0, -1).map((incoming, idx) => {
+                const outgoing = legs[idx + 1];
+
+                const scheduledArrival =
+                  `${incoming.arrivalDate}T${incoming.arrivalTime}:00+05:30`;
+
+                const scheduledDeparture =
+                  `${outgoing.boardingDate}T${outgoing.departureTime}:00+05:30`;
+
+                const requiredBuffer =
+                  connSettings[idx]?.minimumRequiredTransferMinutes ?? 20;
+
+                return (
+                  <div
+                    key={JSON.stringify([
+                      idx,
+                      incoming.trainNumber,
+                      outgoing.trainNumber,
+                      incoming.destinationStationCode,
+                      outgoing.boardingStationCode,
+                      scheduledArrival,
+                      scheduledDeparture,
+                    ])}
+                    className="space-y-2"
+                  >
+                    <div className="text-xs font-bold text-[#0B1D39]">
+                      Connection {idx + 1}
+                    </div>
+
+                    {connSettings[idx]?.requiresStationChange ? (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                        Historical ML prediction is unavailable for connections requiring a change of physical station.
+                      </div>
+                    ) : (
+                      <PrebookingRiskCard
+                        firstTrainNumber={incoming.trainNumber}
+                        secondTrainNumber={outgoing.trainNumber}
+                        arrivalStationCode={incoming.destinationStationCode}
+                        departureStationCode={outgoing.boardingStationCode}
+                        scheduledArrival={scheduledArrival}
+                        scheduledDeparture={scheduledDeparture}
+                      />
+                    )}
+
+                    <div className="rounded-xl bg-slate-50 p-3 text-[11px] text-slate-600">
+                      Your configured transfer buffer is {requiredBuffer} minutes.
+                      The historical model uses its own fixed 10-minute transfer
+                      requirement. Its probability is not adjusted to your
+                      personal transfer buffer.
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           <label className="flex items-center gap-2 text-sm text-slate-700">
             <input
               type="checkbox"
@@ -702,7 +771,7 @@ export function CreateJourneyPage() {
               onChange={(e) => setActivateImmediately(e.target.checked)}
               className="rounded border-slate-300"
             />
-            Start EventBridge live connection protection immediately after saving
+            Start journey connection monitoring immediately after saving (demo data unless live verification is available)
           </label>
 
           <div className="flex items-center justify-between pt-4 border-t border-slate-100">

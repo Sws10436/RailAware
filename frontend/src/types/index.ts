@@ -186,6 +186,25 @@ export interface Connection {
 }
 
 export interface PredictionRecord {
+  etaModelVersion?: string;
+  etaPredictionSource?: string;
+  etaPredictionMethod?: string;
+  etaIsTrainedModelPrediction?: boolean;
+  etaIsMockPrediction?: boolean;
+  etaConfidenceIsCalibrated?: boolean;
+  etaWarning?: string;
+
+  arrivalP10?: string;
+  arrivalP50?: string;
+  arrivalP90?: string;
+
+  p10DelayMinutes?: number;
+  p50DelayMinutes?: number;
+  p90DelayMinutes?: number;
+
+  riskPredictionMethod?: string;
+  riskProbabilityIsCalibrated?: boolean;
+  isLiveDataVerified?: boolean;
   predictionId: string;
   journeyId: string;
   connectionId: string;

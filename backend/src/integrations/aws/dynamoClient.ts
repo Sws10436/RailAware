@@ -195,51 +195,116 @@ class AwsDynamoStore implements IDynamoStore {
   private readonly tableName: string;
 
   constructor() {
+    const endpoint = env.dynamoDbEndpoint;
+
+    const isLocalEndpoint = endpoint
+      ? ['localhost', '127.0.0.1', '[::1]'].includes(
+          new URL(endpoint).hostname,
+        )
+      : false;
+
     const client = new DynamoDBClient({
       region: env.awsRegion,
-      ...(env.dynamoDbEndpoint ? { endpoint: env.dynamoDbEndpoint } : {}),
+      ...(endpoint ? { endpoint } : {}),
+      ...(isLocalEndpoint
+        ? {
+            credentials: {
+              accessKeyId: 'local',
+              secretAccessKey: 'local',
+            },
+          }
+        : {}),
     });
+
     this.docClient = DynamoDBDocumentClient.from(client, {
-      marshallOptions: { removeUndefinedValues: true },
+      marshallOptions: {
+        removeUndefinedValues: true,
+      },
     });
+
     this.tableName = env.dynamoDbTableName;
   }
 
-  async getItem<T extends DynamoItem>(pk: string, sk: string): Promise<T | null> {
+  private isExpired(item: DynamoItem): boolean {
+    return (
+      typeof item.TTL === 'number' &&
+      item.TTL <= Math.floor(Date.now() / 1000)
+    );
+  }
+
+  private isConditionalFailure(err: unknown): boolean {
+    return (
+      typeof err === 'object' &&
+      err !== null &&
+      'name' in err &&
+      (err as { name: string }).name ===
+        'ConditionalCheckFailedException'
+    );
+  }
+
+  async getItem<T extends DynamoItem>(
+    pk: string,
+    sk: string,
+  ): Promise<T | null> {
     const res = await this.docClient.send(
       new GetCommand({
         TableName: this.tableName,
         Key: { PK: pk, SK: sk },
+        ConsistentRead: true,
       }),
     );
-    return (res.Item as T | undefined) ?? null;
+
+    const item = res.Item as T | undefined;
+
+    if (!item || this.isExpired(item)) {
+      return null;
+    }
+
+    return item;
   }
 
-  async putItem<T extends DynamoItem>(item: T, conditionNotExists = false): Promise<boolean> {
+  async putItem<T extends DynamoItem>(
+    item: T,
+    conditionNotExists = false,
+  ): Promise<boolean> {
     try {
       await this.docClient.send(
         new PutCommand({
           TableName: this.tableName,
           Item: item,
-          ...(conditionNotExists ? { ConditionExpression: 'attribute_not_exists(PK)' } : {}),
+          ...(conditionNotExists
+            ? {
+                ConditionExpression:
+                  'attribute_not_exists(#pk) OR #ttl <= :now',
+                ExpressionAttributeNames: {
+                  '#pk': 'PK',
+                  '#ttl': 'TTL',
+                },
+                ExpressionAttributeValues: {
+                  ':now': Math.floor(Date.now() / 1000),
+                },
+              }
+            : {}),
         }),
       );
+
       return true;
     } catch (err: unknown) {
       if (
         conditionNotExists &&
-        typeof err === 'object' &&
-        err !== null &&
-        'name' in err &&
-        (err as { name: string }).name === 'ConditionalCheckFailedException'
+        this.isConditionalFailure(err)
       ) {
         return false;
       }
+
       throw err;
     }
   }
 
-  async deleteItem(pk: string, sk: string): Promise<void> {
+  async deleteItem(
+    pk: string,
+    sk: string,
+  ): Promise<void> {
     await this.docClient.send(
       new DeleteCommand({
         TableName: this.tableName,
@@ -248,13 +313,16 @@ class AwsDynamoStore implements IDynamoStore {
     );
   }
 
-  async queryItems<T extends DynamoItem>(options: QueryOptions): Promise<T[]> {
+  async queryItems<T extends DynamoItem>(
+    options: QueryOptions,
+  ): Promise<T[]> {
     const pkAttr =
       options.indexName === 'GSI1'
         ? 'GSI1PK'
         : options.indexName === 'GSI2'
           ? 'GSI2PK'
           : 'PK';
+
     const skAttr =
       options.indexName === 'GSI1'
         ? 'GSI1SK'
@@ -262,28 +330,79 @@ class AwsDynamoStore implements IDynamoStore {
           ? 'GSI2SK'
           : 'SK';
 
-    const exprNames: Record<string, string> = { '#pk': pkAttr };
-    const exprValues: Record<string, unknown> = { ':pk': options.pk };
+    const exprNames: Record<string, string> = {
+      '#pk': pkAttr,
+      '#ttl': 'TTL',
+    };
+
+    const exprValues: Record<string, unknown> = {
+      ':pk': options.pk,
+      ':now': Math.floor(Date.now() / 1000),
+    };
+
     let keyCond = '#pk = :pk';
 
     if (options.skPrefix) {
       exprNames['#sk'] = skAttr;
       exprValues[':skPrefix'] = options.skPrefix;
+
       keyCond += ' AND begins_with(#sk, :skPrefix)';
     }
 
-    const res = await this.docClient.send(
-      new QueryCommand({
-        TableName: this.tableName,
-        IndexName: options.indexName,
-        KeyConditionExpression: keyCond,
-        ExpressionAttributeNames: exprNames,
-        ExpressionAttributeValues: exprValues,
-        ScanIndexForward: options.scanIndexForward ?? true,
-        Limit: options.limit,
-      }),
+    const results: T[] = [];
+
+    const requestedLimit =
+      options.limit && options.limit > 0
+        ? options.limit
+        : undefined;
+
+    let lastKey: Record<string, any> | undefined;
+
+    do {
+      const remaining =
+        requestedLimit !== undefined
+          ? requestedLimit - results.length
+          : undefined;
+
+      if (remaining !== undefined && remaining <= 0) {
+        break;
+      }
+
+      const res = await this.docClient.send(
+        new QueryCommand({
+          TableName: this.tableName,
+          IndexName: options.indexName,
+          KeyConditionExpression: keyCond,
+          FilterExpression:
+            'attribute_not_exists(#ttl) OR #ttl > :now',
+          ExpressionAttributeNames: exprNames,
+          ExpressionAttributeValues: exprValues,
+          ScanIndexForward:
+            options.scanIndexForward ?? true,
+          ExclusiveStartKey: lastKey,
+          Limit: remaining,
+          ...(options.indexName
+            ? {}
+            : { ConsistentRead: true }),
+        }),
+      );
+
+      const items = (res.Items ?? []) as T[];
+
+      results.push(
+        ...items.filter((item) => !this.isExpired(item)),
+      );
+
+      lastKey = res.LastEvaluatedKey;
+
+    } while (
+      lastKey &&
+      Object.keys(lastKey).length > 0
     );
-    return (res.Items as T[] | undefined) ?? [];
+
+    return requestedLimit !== undefined
+      ? results.slice(0, requestedLimit)
+      : results;
   }
 
   async updateAttributes(
@@ -291,36 +410,78 @@ class AwsDynamoStore implements IDynamoStore {
     sk: string,
     updates: Record<string, unknown>,
   ): Promise<DynamoItem | null> {
-    const entries = Object.entries(updates).filter(([, v]) => v !== undefined);
-    if (entries.length === 0) return this.getItem(pk, sk);
+    const entries = Object.entries(updates).filter(
+      ([key, value]) =>
+        value !== undefined &&
+        key !== 'PK' &&
+        key !== 'SK',
+    );
 
-    const names: Record<string, string> = {};
-    const values: Record<string, unknown> = {};
+    if (entries.length === 0) {
+      return this.getItem(pk, sk);
+    }
+
+    const names: Record<string, string> = {
+      '#pk': 'PK',
+      '#ttl': 'TTL',
+    };
+
+    const values: Record<string, unknown> = {
+      ':now': Math.floor(Date.now() / 1000),
+    };
+
     const clauses: string[] = [];
 
-    entries.forEach(([k, v], idx) => {
-      const nk = `#k${idx}`;
-      const vk = `:v${idx}`;
-      names[nk] = k;
-      values[vk] = v;
-      clauses.push(`${nk} = ${vk}`);
+    entries.forEach(([key, value], index) => {
+      const nameKey = `#k${index}`;
+      const valueKey = `:v${index}`;
+
+      names[nameKey] = key;
+      values[valueKey] = value;
+
+      clauses.push(`${nameKey} = ${valueKey}`);
     });
 
-    const res = await this.docClient.send(
-      new UpdateCommand({
-        TableName: this.tableName,
-        Key: { PK: pk, SK: sk },
-        UpdateExpression: `SET ${clauses.join(', ')}`,
-        ExpressionAttributeNames: names,
-        ExpressionAttributeValues: values,
-        ReturnValues: 'ALL_NEW',
-      }),
-    );
-    return (res.Attributes as DynamoItem | undefined) ?? null;
+    try {
+      const res = await this.docClient.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: { PK: pk, SK: sk },
+          UpdateExpression: `SET ${clauses.join(', ')}`,
+          ConditionExpression:
+            'attribute_exists(#pk) AND ' +
+            '(attribute_not_exists(#ttl) OR #ttl > :now)',
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: values,
+          ReturnValues: 'ALL_NEW',
+        }),
+      );
+
+      const item = res.Attributes as DynamoItem | undefined;
+
+      return item && !this.isExpired(item)
+        ? item
+        : null;
+
+    } catch (err: unknown) {
+      if (this.isConditionalFailure(err)) {
+        return null;
+      }
+
+      throw err;
+    }
   }
 }
 
 export const dynamoStore: IDynamoStore =
-  env.dynamoDbMode === 'aws'
-    ? new AwsDynamoStore()
-    : new LocalDynamoStore(env.dynamoDbLocalFilePath, !env.isTest);
+  env.isTest
+    ? new LocalDynamoStore(
+        env.dynamoDbLocalFilePath,
+        false,
+      )
+    : env.dynamoDbMode === 'aws'
+      ? new AwsDynamoStore()
+      : new LocalDynamoStore(
+          env.dynamoDbLocalFilePath,
+          true,
+        );

@@ -26,6 +26,16 @@ export function normalizeMobile(countryCode: string, mobileNumber: string): {
   if (!/^\d{7,14}$/.test(digits)) {
     throw badRequest('Invalid mobile number format', 'INVALID_MOBILE_NUMBER');
   }
+  if (
+    env.isProtectedDemo &&
+    (cc !== '+1' || !/^20255501\d{2}$/.test(digits))
+  ) {
+    throw badRequest(
+      'Demo only: use country code +1 and a fictional number from 2025550100 to 2025550199. Do not enter real mobile numbers.',
+      'DEMO_NUMBER_REQUIRED'
+    );
+  }
+
   return {
     countryCode: cc,
     mobileNumber: digits,
@@ -52,13 +62,24 @@ function signAccessToken(user: User): string {
       e164Mobile: user.e164Mobile,
     },
     env.jwtSecret,
-    { expiresIn: env.jwtExpiresIn as jwt.SignOptions['expiresIn'] },
+    { algorithm: 'HS256', expiresIn: env.jwtExpiresIn as jwt.SignOptions['expiresIn'] },
   );
 }
 
 export function verifyAccessToken(token: string): { userId: string; e164Mobile: string } {
   try {
-    const decoded = jwt.verify(token, env.jwtSecret) as { sub: string; e164Mobile: string };
+    const decoded = jwt.verify(token, env.jwtSecret, {
+      algorithms: ['HS256'],
+    }) as { sub: string; e164Mobile: string };
+
+    if (
+      typeof decoded.sub !== 'string' ||
+      !decoded.sub ||
+      typeof decoded.e164Mobile !== 'string' ||
+      !decoded.e164Mobile
+    ) {
+      throw new Error('Invalid token claims');
+    }
     return { userId: decoded.sub, e164Mobile: decoded.e164Mobile };
   } catch {
     throw unauthorized('Invalid or expired session token', 'INVALID_TOKEN');

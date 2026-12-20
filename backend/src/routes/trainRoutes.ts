@@ -10,7 +10,22 @@ export const trainRouter = Router();
 function buildStopIso(boardingDate: string, hhmm: string, dayOffset: number): string {
   const baseMs = new Date(`${boardingDate}T00:00:00.000Z`).getTime() + dayOffset * 86400000;
   const dateStr = new Date(baseMs).toISOString().slice(0, 10);
-  return `${dateStr}T${hhmm}:00.000Z`;
+  return new Date(`${dateStr}T${hhmm}:00+05:30`).toISOString();
+}
+
+function formatIstTime(iso: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(iso));
+}
+
+function todayIst(): string {
+  return new Date(Date.now() + 330 * 60000)
+    .toISOString()
+    .slice(0, 10);
 }
 
 trainRouter.get('/stations/search', async (req, res, next) => {
@@ -32,7 +47,7 @@ trainRouter.get('/trains/search', async (req, res, next) => {
       const last = t.stationSequence[t.stationSequence.length - 1];
       const depHhmm = first?.scheduledDeparture || '06:00';
       const arrHhmm = last?.scheduledArrival || '12:00';
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayIst();
       const depIso = buildStopIso(today, depHhmm, first?.dayOffset ?? 0);
       const arrIso = buildStopIso(today, arrHhmm, last?.dayOffset ?? 0);
       const durationMinutes = Math.max(0, diffMinutes(arrIso, depIso));
@@ -90,7 +105,7 @@ trainRouter.get('/trains/:trainNumber/details', async (req, res, next) => {
       throw notFound('Train schedule not found', 'TRAIN_NOT_FOUND');
     }
 
-    const boardingDate = String(req.query.date || new Date().toISOString().slice(0, 10));
+    const boardingDate = String(req.query.date || todayIst());
     const boardingCode = String(
       req.query.boarding || schedule.stationSequence[0].stationCode,
     ).toUpperCase();
@@ -160,12 +175,12 @@ trainRouter.get('/trains/:trainNumber/details', async (req, res, next) => {
         destinationStop: destStop,
         scheduledDeparture: scheduledDepartureIso,
         scheduledArrival: scheduledArrivalIso,
-        scheduledDepartureTime: scheduledDepartureIso.slice(11, 16),
-        scheduledArrivalTime: scheduledArrivalIso.slice(11, 16),
+        scheduledDepartureTime: formatIstTime(scheduledDepartureIso),
+        scheduledArrivalTime: formatIstTime(scheduledArrivalIso),
         delayMinutes,
         trainStatus: delayMinutes > 5 ? 'DELAYED' : liveSnapshot.status,
         estimatedArrival: newArrivalIso,
-        newArrivalTime: newArrivalIso.slice(11, 16),
+        newArrivalTime: formatIstTime(newArrivalIso),
         scheduledDurationMinutes,
         estimatedDurationMinutes,
         distanceKm,
@@ -180,16 +195,30 @@ trainRouter.get('/trains/:trainNumber/details', async (req, res, next) => {
 trainRouter.get('/trains/:trainNumber/status', async (req, res, next) => {
   try {
     const trainNumber = String(req.params.trainNumber);
-    const boardingDate = String(req.query.date || new Date().toISOString().slice(0, 10));
+    const boardingDate = String(req.query.date || todayIst());
     const schedule = await trainProvider.getTrainSchedule(trainNumber);
     const first = schedule?.stationSequence[0];
     const last = schedule?.stationSequence[schedule.stationSequence.length - 1];
-    const scheduledDeparture = first?.scheduledDeparture
-      ? `${boardingDate}T${first.scheduledDeparture}:00.000Z`
-      : `${boardingDate}T06:00:00.000Z`;
-    const scheduledArrival = last?.scheduledArrival
-      ? `${boardingDate}T${last.scheduledArrival}:00.000Z`
-      : `${boardingDate}T12:00:00.000Z`;
+    const scheduledDeparture = buildStopIso(
+  boardingDate,
+  first?.scheduledDeparture || '06:00',
+  0,
+);
+
+let scheduledArrival = buildStopIso(
+  boardingDate,
+  last?.scheduledArrival || '12:00',
+  Math.max(0, (last?.dayOffset ?? 0) - (first?.dayOffset ?? 0)),
+);
+
+if (
+  new Date(scheduledArrival).getTime() <=
+  new Date(scheduledDeparture).getTime()
+) {
+  scheduledArrival = new Date(
+    new Date(scheduledArrival).getTime() + 86400000
+  ).toISOString();
+}
 
     const status = await trainProvider.getTrainRunningStatus({
       trainNumber,

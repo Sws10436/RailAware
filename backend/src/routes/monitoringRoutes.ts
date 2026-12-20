@@ -71,7 +71,7 @@ monitoringRouter.post('/:journeyId/refresh', async (req: AuthenticatedRequest, r
  */
 monitoringRouter.post('/:journeyId/simulate', async (req: AuthenticatedRequest, res, next) => {
   try {
-    if (env.isProduction) {
+    if (env.isProduction && !env.isProtectedDemo) {
       throw badRequest('Simulation is disabled in production', 'SIMULATION_DISABLED');
     }
     const body = SimulateTrainSchema.parse(req.body);

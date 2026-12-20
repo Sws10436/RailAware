@@ -15,6 +15,7 @@ import {
 import { Link, useParams } from 'react-router-dom';
 import { JourneyMap } from '../components/JourneyMap';
 import { RiskBadge } from '../components/RiskBadge';
+import { PredictionProvenance } from '../components/PredictionProvenance';
 import {
   extractApiError,
   journeyApi,
@@ -81,7 +82,7 @@ export function JourneyMonitorPage() {
 
   // Browser Geolocation tracking (strictly opt-in with explicit user action)
   useEffect(() => {
-    if (!gpsTracking || !journeyId) return;
+    if (import.meta.env.VITE_DEMO_MODE === 'true' || !gpsTracking || !journeyId) return;
     if (!('geolocation' in navigator)) {
       setGpsError('Browser Geolocation API is unavailable. Use manual fallback coordinates.');
       setGpsTracking(false);
@@ -148,6 +149,7 @@ export function JourneyMonitorPage() {
 
   const handleManualLocation = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (import.meta.env.VITE_DEMO_MODE === 'true') return;
     if (!journeyId) return;
     setBusy(true);
     setGpsError(null);
@@ -194,7 +196,7 @@ export function JourneyMonitorPage() {
   };
 
   if (loading) {
-    return <div className="py-16 text-center text-sm text-slate-500">Loading live journey monitor...</div>;
+    return <div className="py-16 text-center text-sm text-slate-500">Loading journey monitor...</div>;
   }
 
   if (error || !agg) {
@@ -223,7 +225,7 @@ export function JourneyMonitorPage() {
                     : 'bg-slate-100 text-slate-600'
                 }`}
               >
-                Monitoring: {journey.monitoringEnabled ? 'ACTIVE (EventBridge)' : 'PAUSED'}
+                Monitoring: {journey.monitoringEnabled ? 'ACTIVE' : 'PAUSED'}
               </span>
               {journey.lastMonitoredAt && (
                 <span className="text-xs text-slate-500">
@@ -283,14 +285,29 @@ export function JourneyMonitorPage() {
               </h2>
               <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-600">
                 {legs[0]?.dataSource === 'MOCK_PROVIDER'
-                  ? 'Mock Rail Telemetry (Dev Mode)'
+                  ? 'Simulated Railway Data'
                   : legs[0]?.dataSource}
               </span>
             </div>
 
             <div className="space-y-4">
               {legs.map((leg, idx) => {
-                const conn = connections[idx];
+                const conn = connections.find(
+                  (connection) =>
+                    connection.previousLegId === leg.legId,
+                );
+
+                const latestPrediction = conn
+                  ? agg.predictions
+                      .filter(
+                        (prediction) =>
+                          prediction.connectionId === conn.connectionId,
+                      )
+                      .sort(
+                        (a, b) =>
+                          b.createdAt.localeCompare(a.createdAt),
+                      )[0]
+                  : undefined;
                 const isFinal = idx === legs.length - 1;
 
                 return (
@@ -324,6 +341,7 @@ export function JourneyMonitorPage() {
                                   : 'bg-[#EEF2FF] text-[#4338CA]'
                           }`}
                         >
+                          {!leg.isLiveVerified ? 'Simulated / Unverified: ' : ''}
                           {leg.trainStatus}
                           {leg.delayMinutes > 0 ? ` (+${leg.delayMinutes}m)` : ''}
                         </span>
@@ -337,7 +355,7 @@ export function JourneyMonitorPage() {
                           </div>
                         </div>
                         <div>
-                          <div className="text-slate-400">Predicted Arrival</div>
+                          <div className="text-slate-400">Estimated Arrival</div>
                           <div className="font-semibold text-[#0B1D39]">
                             {leg.isStale ? 'Stale / Unknown' : formatUtcTime(leg.predictedArrival)}
                           </div>
@@ -354,7 +372,7 @@ export function JourneyMonitorPage() {
                           </div>
                         </div>
                         <div>
-                          <div className="text-slate-400">Telemetry Age</div>
+                          <div className="text-slate-400">Last Data Update</div>
                           <div className="font-semibold text-slate-700">
                             {leg.isStale ? 'STALE' : formatUtcTime(leg.lastUpdatedAt)}
                           </div>
@@ -397,9 +415,9 @@ export function JourneyMonitorPage() {
                           <div>
                             <div className="text-slate-400">Est. Connection Window</div>
                             <div className="font-semibold text-[#0B1D39]">
-                              {conn.dataFreshnessStatus === 'STALE'
+                              {conn.dataFreshnessStatus !== 'FRESH'
                                 ? 'Unavailable'
-                                : `${conn.estimatedAvailableMinutes ?? conn.scheduledTransferMinutes} min`}
+                                : `${Number(conn.estimatedAvailableMinutes ?? conn.scheduledTransferMinutes).toFixed(1)} min`}
                             </div>
                           </div>
                           <div>
@@ -413,12 +431,11 @@ export function JourneyMonitorPage() {
                         <p className="text-xs text-slate-700 bg-slate-50 rounded-lg p-2.5 border border-slate-100">
                           <span className="font-semibold">Why this status:</span>{' '}
                           {conn.riskReason || RISK_COPY[conn.riskLevel].description}
-                          {conn.isMockPrediction && (
-                            <span className="ml-1.5 text-[10px] font-medium text-amber-700">
-                              [Mock ML Contract Output]
-                            </span>
-                          )}
                         </p>
+
+                        <PredictionProvenance
+                          prediction={latestPrediction}
+                        />
                       </div>
                     )}
                   </div>
@@ -461,8 +478,16 @@ export function JourneyMonitorPage() {
                       <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                         {alt.alternativeType.replace(/_/g, ' ')}
                       </span>
-                      <span className="text-xs font-semibold text-emerald-700">
-                        {alt.feasibilityStatus} · Score {alt.rankScore}/100
+                      <span className={`text-xs font-semibold ${
+                        alt.feasibilityStatus === 'UNVERIFIED'
+                          ? 'text-amber-700'
+                          : alt.feasibilityStatus === 'NOT_FEASIBLE'
+                            ? 'text-red-700'
+                            : alt.feasibilityStatus === 'TIGHT'
+                              ? 'text-orange-700'
+                              : 'text-emerald-700'
+                      }`}>
+                        {alt.feasibilityStatus} · Rule-based rank {Math.round(alt.rankScore)}/100
                       </span>
                     </div>
                     <div className="text-sm font-bold text-[#0B1D39] mt-1">{alt.title}</div>
@@ -489,12 +514,24 @@ export function JourneyMonitorPage() {
           <JourneyMap
             legs={legs}
             stations={stations}
-            passengerLocation={passengerLocation}
+            passengerLocation={import.meta.env.VITE_DEMO_MODE === 'true' ? undefined : passengerLocation}
             selectedAlternative={selectedAlt}
           />
 
           {/* Passenger GPS Tracking Card */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+          {import.meta.env.VITE_DEMO_MODE === 'true' ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2">
+              <h3 className="text-sm font-bold text-[#0F172A]">
+                Demo Privacy Protection
+              </h3>
+              <p className="text-xs text-slate-600">
+                Passenger GPS and manual coordinates are disabled.
+                No real passenger location is required for this demo.
+                Railway monitoring uses simulated train conditions.
+              </p>
+            </div>
+          ) : (
+<div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Compass className="w-4 h-4 text-[#10B981]" />
@@ -568,17 +605,18 @@ export function JourneyMonitorPage() {
               </div>
             </form>
           </div>
+          )}
 
           {/* Development Simulation Controls */}
           <div className="bg-amber-50/70 rounded-2xl border border-amber-200 p-4 space-y-3">
             <div className="flex items-center gap-2">
               <FlaskConical className="w-4 h-4 text-amber-700" />
               <h3 className="text-sm font-bold text-amber-950">
-                Dev Scenario Simulator (EventBridge + Lambda)
+                Demo Scenario Simulator
               </h3>
             </div>
             <p className="text-[11px] text-amber-900">
-              Simulate delays, platform changes, or stale data to test the EventBridge → Lambda → ML Contract → SNS alert pipeline live.
+              Simulate railway delays, platform changes, or stale data to test local monitoring, risk assessment, alternative recommendations and in-app alerts. This is a demonstration, not a live railway feed.
             </p>
 
             <div className="grid grid-cols-2 gap-2 text-xs">
@@ -659,7 +697,13 @@ export function JourneyMonitorPage() {
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <RiskBadge risk={n.riskLevel} />
                       <span className="text-[10px] text-slate-400">
-                        {n.channelsDispatched.join(' + ')}
+                        {n.channelsDispatched.map((channel) =>
+                          channel === 'SNS_SMS'
+                            ? n.snsMessageId?.startsWith('local-sns-')
+                              ? 'SMS simulated'
+                              : 'SNS event (delivery unverified)'
+                            : 'In-app'
+                        ).join(' + ')}
                       </span>
                     </div>
                     <div className="font-bold text-[#0F172A] flex items-center gap-1">

@@ -89,7 +89,7 @@ describe('Fog Mode Full-Stack Backend API & Event Pipeline', () => {
   it('validates multi-leg journeys (min 2 legs, chronology, 3+ legs) and prevents cross-user access', async () => {
     const userA = await registerAndLogin('User A', '9111111111');
     const userB = await registerAndLogin('User B', '9222222222');
-    const today = '2026-12-20';
+    const today = new Date(Date.now() + 330 * 60000 + 86400000).toISOString().slice(0, 10);
 
     // Single leg rejected
     const oneLeg = await request(app)
@@ -106,8 +106,8 @@ describe('Fog Mode Full-Stack Backend API & Event Pipeline', () => {
             destinationStationCode: 'BZA',
             destinationStationName: 'Vijayawada Junction',
             boardingDate: today,
-            scheduledDeparture: `${today}T04:00:00.000Z`,
-            scheduledArrival: `${today}T10:30:00.000Z`,
+            scheduledDeparture: `${today}T04:00:00+05:30`,
+            scheduledArrival: `${today}T10:30:00+05:30`,
           },
         ],
       });
@@ -129,8 +129,8 @@ describe('Fog Mode Full-Stack Backend API & Event Pipeline', () => {
             destinationStationCode: 'BZA',
             destinationStationName: 'Vijayawada Junction',
             boardingDate: today,
-            scheduledDeparture: `${today}T04:00:00.000Z`,
-            scheduledArrival: `${today}T10:30:00.000Z`,
+            scheduledDeparture: `${today}T04:00:00+05:30`,
+            scheduledArrival: `${today}T10:30:00+05:30`,
             platform: '4',
           },
           {
@@ -141,8 +141,8 @@ describe('Fog Mode Full-Stack Backend API & Event Pipeline', () => {
             destinationStationCode: 'RJY',
             destinationStationName: 'Rajahmundry',
             boardingDate: today,
-            scheduledDeparture: `${today}T11:35:00.000Z`,
-            scheduledArrival: `${today}T13:45:00.000Z`,
+            scheduledDeparture: `${today}T11:35:00+05:30`,
+            scheduledArrival: `${today}T13:45:00+05:30`,
             platform: '3',
           },
           {
@@ -153,8 +153,8 @@ describe('Fog Mode Full-Stack Backend API & Event Pipeline', () => {
             destinationStationCode: 'VSKP',
             destinationStationName: 'Visakhapatnam Junction',
             boardingDate: today,
-            scheduledDeparture: `${today}T15:30:00.000Z`,
-            scheduledArrival: `${today}T19:10:00.000Z`,
+            scheduledDeparture: `${today}T15:30:00+05:30`,
+            scheduledArrival: `${today}T19:10:00+05:30`,
             platform: '2',
           },
         ],
@@ -199,8 +199,8 @@ describe('Fog Mode Full-Stack Backend API & Event Pipeline', () => {
             destinationStationCode: 'BZA',
             destinationStationName: 'Vijayawada Junction',
             boardingDate: today,
-            scheduledDeparture: `${today}T04:00:00.000Z`,
-            scheduledArrival: `${today}T10:30:00.000Z`,
+            scheduledDeparture: `${today}T04:00:00+05:30`,
+            scheduledArrival: `${today}T10:30:00+05:30`,
             platform: '4',
           },
           {
@@ -211,8 +211,8 @@ describe('Fog Mode Full-Stack Backend API & Event Pipeline', () => {
             destinationStationCode: 'VSKP',
             destinationStationName: 'Visakhapatnam Junction',
             boardingDate: today,
-            scheduledDeparture: `${today}T11:35:00.000Z`,
-            scheduledArrival: `${today}T17:15:00.000Z`,
+            scheduledDeparture: `${today}T11:35:00+05:30`,
+            scheduledArrival: `${today}T17:15:00+05:30`,
             platform: '3',
           },
         ],
@@ -317,8 +317,8 @@ describe('Fog Mode Full-Stack Backend API & Event Pipeline', () => {
             boardingStationName: 'MGR Chennai Central',
             destinationStationCode: 'BZA',
             destinationStationName: 'Vijayawada Junction',
-            scheduledDeparture: `${today}T04:00:00.000Z`,
-            scheduledArrival: `${today}T10:30:00.000Z`,
+            scheduledDeparture: `${today}T04:00:00+05:30`,
+            scheduledArrival: `${today}T10:30:00+05:30`,
             delayMinutes: 0,
           },
           {
@@ -327,8 +327,8 @@ describe('Fog Mode Full-Stack Backend API & Event Pipeline', () => {
             boardingStationName: 'Bhopal Junction',
             destinationStationCode: 'CSMT',
             destinationStationName: 'Mumbai CSMT',
-            scheduledDeparture: `${today}T14:40:00.000Z`,
-            scheduledArrival: '2026-12-23T07:35:00.000Z',
+            scheduledDeparture: `${today}T14:40:00+05:30`,
+            scheduledArrival: '2026-12-23T07:35:00+05:30',
             delayMinutes: 0,
           },
         ],
@@ -354,8 +354,8 @@ describe('Fog Mode Full-Stack Backend API & Event Pipeline', () => {
             destinationStationCode: 'BZA',
             destinationStationName: 'Vijayawada Junction',
             boardingDate: today,
-            scheduledDeparture: `${today}T04:00:00.000Z`,
-            scheduledArrival: `${today}T10:30:00.000Z`,
+            scheduledDeparture: `${today}T04:00:00+05:30`,
+            scheduledArrival: `${today}T10:30:00+05:30`,
             initialDelayMinutes: 20,
             distanceKm: 429,
           },
@@ -381,8 +381,8 @@ describe('Fog Mode Full-Stack Backend API & Event Pipeline', () => {
             destinationStationCode: 'BZA',
             destinationStationName: 'Vijayawada Junction',
             boardingDate: today,
-            scheduledDeparture: `${today}T04:00:00.000Z`,
-            scheduledArrival: `${today}T10:30:00.000Z`,
+            scheduledDeparture: `${today}T04:00:00+05:30`,
+            scheduledArrival: `${today}T10:30:00+05:30`,
           },
           {
             trainNumber: '12138',
@@ -392,8 +392,8 @@ describe('Fog Mode Full-Stack Backend API & Event Pipeline', () => {
             destinationStationCode: 'CSMT',
             destinationStationName: 'Mumbai CSMT',
             boardingDate: today,
-            scheduledDeparture: `${today}T14:40:00.000Z`,
-            scheduledArrival: '2026-12-23T07:35:00.000Z',
+            scheduledDeparture: `${today}T14:40:00+05:30`,
+            scheduledArrival: '2026-12-23T07:35:00+05:30',
           },
         ],
       });

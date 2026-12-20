@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import { setDevTrainSimulation, trainProvider } from '../../integrations/train-provider/trainProvider';
+import { clearJourneyDevTrainSimulations, setDevTrainSimulation, trainProvider } from '../../integrations/train-provider/trainProvider';
 import { journeyRepository } from '../../repositories/journeyRepository';
 import {
   BookingStatus,
@@ -285,13 +285,19 @@ export const journeyService = {
     for (let i = 0; i < input.legs.length; i++) {
       const l = input.legs[i];
       if (l.initialDelayMinutes && l.initialDelayMinutes > 0) {
-        setDevTrainSimulation(l.trainNumber.trim(), l.boardingDate, {
-          delayMinutes: l.initialDelayMinutes,
-          status: 'DELAYED',
-        });
+        setDevTrainSimulation(
+          l.trainNumber.trim(),
+          l.boardingDate,
+          {
+            delayMinutes: l.initialDelayMinutes,
+            status: 'DELAYED',
+          },
+          journeyId,
+        );
       }
       const snapshot = await trainProvider.getTrainRunningStatus({
-        trainNumber: l.trainNumber,
+        journeyId,
+        trainNumber: l.trainNumber.trim(),
         boardingDate: l.boardingDate,
         scheduledDeparture: l.scheduledDeparture,
         scheduledArrival: l.scheduledArrival,
@@ -381,6 +387,7 @@ export const journeyService = {
   async deleteJourney(userId: string, journeyId: string): Promise<void> {
     await this.getUserJourney(userId, journeyId);
     await journeyRepository.deleteJourney(userId, journeyId);
+    clearJourneyDevTrainSimulations(journeyId);
   },
 
   async addLeg(userId: string, journeyId: string, legInput: CreateLegInput): Promise<JourneyAggregate> {

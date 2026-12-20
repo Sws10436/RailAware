@@ -4,6 +4,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { authApi, extractApiError } from '../services/api';
 
+const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
+
 export function RegisterPage() {
   const { setSession } = useAuth();
   const navigate = useNavigate();
@@ -15,8 +17,8 @@ export function RegisterPage() {
   }) || {};
 
   const [fullName, setFullName] = useState('');
-  const [countryCode, setCountryCode] = useState(prefill.countryCode || '+91');
-  const [mobileNumber, setMobileNumber] = useState(prefill.mobileNumber || '');
+  const [countryCode, setCountryCode] = useState(DEMO_MODE ? '+1' : (prefill.countryCode || '+91'));
+  const [mobileNumber, setMobileNumber] = useState(DEMO_MODE ? (/^20255501\d{2}$/.test(prefill.mobileNumber || '') ? prefill.mobileNumber || '' : '') : prefill.mobileNumber || '');
   const [step, setStep] = useState<'DETAILS' | 'OTP'>('DETAILS');
   const [otpCode, setOtpCode] = useState('');
   const [devPreviewOtp, setDevPreviewOtp] = useState<string | null>(null);
@@ -81,6 +83,15 @@ export function RegisterPage() {
           </div>
         )}
 
+        {DEMO_MODE && (
+          <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            <p className="font-semibold mb-1">Protected Demonstration</p>
+            <p>Use country code +1 and a fictional number between 2025550100 and 2025550199.</p>
+            <p className="mt-1">Use fictional names only. Do not enter real mobile numbers, PNRs, personal details or passenger locations.</p>
+            <p className="mt-1">OTP codes are simulated and displayed here. No real SMS is sent. Demo accounts are not private accounts.</p>
+          </div>
+        )}
+
         {error && (
           <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
             {error}
@@ -98,7 +109,7 @@ export function RegisterPage() {
           <form onSubmit={handleRequestOtp} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-[#0F172A] mb-1.5">
-                Full Name
+                {DEMO_MODE ? 'Fictional Demo Name' : 'Full Name'}
               </label>
               <div className="relative">
                 <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
@@ -106,7 +117,7 @@ export function RegisterPage() {
                   type="text"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Your full name"
+                  placeholder={DEMO_MODE ? 'Demo Passenger' : 'Your full name'}
                   className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#4338CA]"
                   required
                 />
@@ -115,12 +126,13 @@ export function RegisterPage() {
 
             <div>
               <label className="block text-xs font-semibold text-[#0F172A] mb-1.5">
-                Mobile Number
+                {DEMO_MODE ? 'Fictional Demo Number' : 'Mobile Number'}
               </label>
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={countryCode}
+                  readOnly={DEMO_MODE}
                   onChange={(e) => setCountryCode(e.target.value)}
                   className="w-20 px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#4338CA]"
                   required
@@ -131,7 +143,10 @@ export function RegisterPage() {
                     type="tel"
                     value={mobileNumber}
                     onChange={(e) => setMobileNumber(e.target.value)}
-                    placeholder="9876543210"
+                    placeholder={DEMO_MODE ? '2025550101' : '9876543210'}
+                    pattern={DEMO_MODE ? '20255501[0-9]{2}' : undefined}
+                    maxLength={DEMO_MODE ? 10 : 15}
+                    autoComplete={DEMO_MODE ? 'off' : 'tel-national'}
                     className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#4338CA]"
                     required
                   />
@@ -151,7 +166,9 @@ export function RegisterPage() {
         ) : (
           <form onSubmit={handleRegister} className="space-y-4">
             <p className="text-sm text-slate-600">
-              Enter the 6-digit code sent to <span className="font-semibold">{countryCode} {mobileNumber}</span>.
+              {devPreviewOtp
+                ? 'Enter the simulated verification code displayed above. No SMS was sent.'
+                : <>Enter the verification code for <span className="font-semibold">{countryCode} {mobileNumber}</span>.</>}
             </p>
             <div>
               <label className="block text-xs font-semibold text-[#0F172A] mb-1.5">
@@ -181,7 +198,12 @@ export function RegisterPage() {
 
             <button
               type="button"
-              onClick={() => setStep('DETAILS')}
+              onClick={() => {
+                setStep('DETAILS');
+                setOtpCode('');
+                setDevPreviewOtp(null);
+                setError(null);
+              }}
               className="w-full py-2 text-xs font-medium text-slate-600 hover:text-[#0F172A]"
             >
               Back to details

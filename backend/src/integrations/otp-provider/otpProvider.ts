@@ -19,7 +19,7 @@ class MockOtpProvider implements IOtpProvider {
       mobile: e164Mobile,
       expiresInSeconds,
     });
-    if (!env.isProduction && !env.isTest) {
+    if (!env.isProduction && !env.isTest && !env.isProtectedDemo) {
       console.log(`\n[DEV MOCK OTP] Mobile: ${e164Mobile} | Code: ${otpCode} (valid ${expiresInSeconds}s)\n`);
     }
     return {

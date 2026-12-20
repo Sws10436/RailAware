@@ -1,7 +1,54 @@
 import { z } from 'zod';
 import { RiskLevel } from '../../types/domain';
 
+export const ArrivalFeaturesSchema = z.object({
+  train_number: z.string().trim().min(1),
+  station_code: z.string().trim().min(1),
+  previous_station_code: z.string().trim().min(1),
+  railway_zone: z.string().trim().min(1),
+
+  station_sequence: z.number().int().min(1),
+  distance_km: z.number().finite().nonnegative(),
+  segment_distance_km: z.number().finite().nonnegative(),
+  scheduled_segment_min: z.number().finite().positive(),
+  previous_delay_min: z.number().finite().nonnegative(),
+
+  previous_departure_hour: z.number().int().min(0).max(23),
+  scheduled_hour: z.number().int().min(0).max(23),
+  weekday: z.number().int().min(0).max(6),
+  is_weekend: z.number().int().min(0).max(1),
+}).refine(
+  (features) =>
+    features.station_code !== features.previous_station_code &&
+    features.segment_distance_km <= features.distance_km &&
+    features.is_weekend === (features.weekday >= 5 ? 1 : 0),
+  {
+    message: 'Inconsistent station-level arrival features',
+  },
+);
+
+export const ArrivalObservationSchema = z.object({
+  source: z.enum([
+    'VERIFIED_RAILWAY_FEED',
+    'HISTORICAL_REPLAY',
+  ]),
+
+  observedAt: z.string().datetime({ offset: true }),
+  scheduledArrival: z.string().datetime({ offset: true }),
+  boardingDate: z.string(),
+  features: ArrivalFeaturesSchema,
+});
+
+export type ArrivalFeatures =
+  z.infer<typeof ArrivalFeaturesSchema>;
+
+export type ArrivalObservation =
+  z.infer<typeof ArrivalObservationSchema>;
+
 export const ETAPredictionInputSchema = z.object({
+  arrivalObservation: ArrivalObservationSchema.optional(),
+  targetStationCode: z.string().optional(),
+  boardingDate: z.string().optional(),
   journeyId: z.string(),
   legId: z.string(),
   trainNumber: z.string(),
@@ -38,6 +85,15 @@ export const ETAPredictionOutputSchema = z.object({
   predictionMethod: z.string().optional(),
   isTrainedModelPrediction: z.boolean().optional(),
   warning: z.string().nullable().optional(),
+  arrivalP10: z.string().optional(),
+arrivalP50: z.string().optional(),
+arrivalP90: z.string().optional(),
+
+p10_delay_min: z.number().nonnegative().optional(),
+p50_delay_min: z.number().nonnegative().optional(),
+p90_delay_min: z.number().nonnegative().optional(),
+
+confidenceIsCalibrated: z.boolean().optional(),
 });
 
 export const ConnectionRiskInputSchema = z.object({

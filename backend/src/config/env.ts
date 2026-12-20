@@ -12,6 +12,7 @@ export type ProviderMode = 'mock' | 'external';
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   isProduction: process.env.NODE_ENV === 'production',
+  isProtectedDemo: process.env.DEMO_ACCESS_ENABLED === 'true',
   isTest: process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST),
   port: Number(process.env.PORT || 4000),
   frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5173',
@@ -22,7 +23,10 @@ export const env = {
   otpExpirySeconds: Number(process.env.OTP_EXPIRY_SECONDS || 300),
   otpMaxAttempts: Number(process.env.OTP_MAX_ATTEMPTS || 5),
   allowDevOtpHint:
-    process.env.NODE_ENV !== 'production' &&
+    (
+      process.env.NODE_ENV !== 'production' ||
+      process.env.DEMO_ACCESS_ENABLED === 'true'
+    ) &&
     (process.env.ALLOW_DEV_OTP_HINT ?? 'true') === 'true',
 
   dynamoDbMode: (process.env.DYNAMODB_MODE || 'local-file') as DynamoDBMode,

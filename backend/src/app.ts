@@ -1,5 +1,8 @@
+import { createDemoAccessRouter } from './middleware/demoAccess';
 import cors from 'cors';
 import express from 'express';
+import path from 'node:path';
+import fs from 'node:fs';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { env } from './config/env';
@@ -22,12 +25,28 @@ export function createApp() {
   const app = express();
 
   app.use(helmet());
-  app.use(
-    cors({
-      origin: env.frontendUrl,
-      credentials: true,
-    }),
-  );
+
+  if (env.isProtectedDemo) {
+    app.use((_req, res, next) => {
+      res.setHeader(
+        'Permissions-Policy',
+        'geolocation=(), camera=(), microphone=()',
+      );
+      res.setHeader('Referrer-Policy', 'same-origin');
+      next();
+    });
+  }
+  app.use(createDemoAccessRouter());
+  // Protected demo uses a single origin for frontend and API.
+  // Cross-origin access remains available only outside demo mode.
+  if (!env.isProtectedDemo) {
+    app.use(
+      cors({
+        origin: env.frontendUrl,
+        credentials: true,
+      }),
+    );
+  }
   app.use(express.json({ limit: '1mb' }));
 
   const apiLimiter = rateLimit({
@@ -71,6 +90,59 @@ export function createApp() {
   app.use('/api/alternatives', alternativeRouter);
   app.use('/api/notifications', notificationRouter);
   app.use('/api/location', locationRouter);
+
+  // Unknown API requests must never receive the React HTML page.
+  app.use('/api', (_req, res) => {
+    res.status(404).json({
+      success: false,
+      code: 'API_NOT_FOUND',
+      message: 'API endpoint not found.',
+    });
+  });
+
+  if (env.isProtectedDemo) {
+    const frontendDist = path.resolve(
+      __dirname,
+      '../../frontend/dist',
+    );
+
+    const frontendIndex = path.join(
+      frontendDist,
+      'index.html',
+    );
+
+    if (!fs.existsSync(frontendIndex)) {
+      throw new Error(
+        'Protected demo frontend build is missing.',
+      );
+    }
+
+    app.use(
+      express.static(frontendDist, {
+        index: false,
+        dotfiles: 'deny',
+        redirect: false,
+        maxAge: 0,
+      }),
+    );
+
+    // React Router support for direct page visits.
+    app.get('*', (req, res) => {
+      if (
+        path.extname(req.path) ||
+        !req.accepts('html')
+      ) {
+        res.status(404).json({
+          success: false,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Resource not found.',
+        });
+        return;
+      }
+
+      res.sendFile(frontendIndex);
+    });
+  }
 
   app.use(errorHandler);
   return app;

@@ -39,70 +39,110 @@ class MockMLPredictionProvider implements IMLPredictionProvider {
     });
   }
 
-  async predictConnectionRisk(rawInput: ConnectionRiskInput): Promise<ConnectionRiskOutput> {
+  async predictConnectionRisk(
+    rawInput: ConnectionRiskInput,
+  ): Promise<ConnectionRiskOutput> {
     const input = ConnectionRiskInputSchema.parse(rawInput);
 
-    if (input.isDataStale || input.incomingTrainStatus === 'UNKNOWN' || input.incomingTrainStatus === 'STALE') {
+    const base = {
+      modelVersion: 'connection-rules-v2',
+      predictionSource: 'MOCK_ML_PLACEHOLDER',
+      isMockPrediction: true,
+    };
+
+    if (
+      input.incomingTrainStatus === 'CANCELLED' ||
+      input.outgoingTrainStatus === 'CANCELLED'
+    ) {
       return ConnectionRiskOutputSchema.parse({
+        ...base,
+        missProbability: 0.99,
+        riskLevel: 'CRITICAL',
+        estimatedAvailableConnectionMinutes: 0,
+        predictedDelayImpactMinutes: 0,
+        explanation:
+          'A train is reported cancelled. Verify its status and review alternative travel options.',
+      });
+    }
+
+    const arrivalMs = Date.parse(input.predictedArrival);
+    const departureMs = Date.parse(input.nextTrainDeparture);
+
+    if (
+      input.isDataStale ||
+      input.incomingTrainStatus === 'UNKNOWN' ||
+      input.incomingTrainStatus === 'STALE' ||
+      input.outgoingTrainStatus === 'UNKNOWN' ||
+      input.outgoingTrainStatus === 'STALE' ||
+      !Number.isFinite(arrivalMs) ||
+      !Number.isFinite(departureMs)
+    ) {
+      return ConnectionRiskOutputSchema.parse({
+        ...base,
         missProbability: 0.5,
         riskLevel: 'UNKNOWN',
         estimatedAvailableConnectionMinutes: 0,
         predictedDelayImpactMinutes: 0,
-        explanation: 'Train telemetry is stale or unavailable; connection safety cannot be verified.',
-        modelVersion: this.modelVersion,
-        predictionSource: 'MOCK_ML_PLACEHOLDER',
-        isMockPrediction: true,
+        explanation:
+          'Train information is stale, unavailable or invalid. Connection safety cannot be assessed.',
       });
     }
 
-    if (input.incomingTrainStatus === 'CANCELLED') {
-      return ConnectionRiskOutputSchema.parse({
-        missProbability: 0.99,
-        riskLevel: 'CRITICAL',
-        estimatedAvailableConnectionMinutes: -999,
-        predictedDelayImpactMinutes: 999,
-        explanation: 'Incoming train is reported as cancelled; alternative routing is required.',
-        modelVersion: this.modelVersion,
-        predictionSource: 'MOCK_ML_PLACEHOLDER',
-        isMockPrediction: true,
-      });
-    }
+    const totalSlack =
+      (departureMs - arrivalMs) / 60000;
 
-    const totalSlack = diffMinutes(input.nextTrainDeparture, input.predictedArrival);
-    const effectiveBuffer = totalSlack - input.estimatedPlatformTransferMinutes;
-    const minRequired = input.minimumRequiredTransferMinutes;
+    // Both values describe transfer requirements.
+    // Use the stricter requirement without counting it twice.
+    const requiredTransfer = Math.max(
+      input.minimumRequiredTransferMinutes,
+      input.estimatedPlatformTransferMinutes,
+    );
+
+    const safetyMargin =
+      totalSlack - requiredTransfer;
 
     let riskLevel: 'LOW' | 'MODERATE' | 'HIGH' | 'CRITICAL';
     let missProbability: number;
     let explanation: string;
 
-    if (totalSlack <= 0 || effectiveBuffer < 0) {
+    if (totalSlack <= 0) {
       riskLevel = 'CRITICAL';
       missProbability = 0.94;
-      explanation = `Mock estimate: only ${totalSlack} minutes remain before departure.`;
-    } else if (effectiveBuffer < Math.max(5, Math.floor(minRequired * 0.5))) {
+
+      explanation =
+        'The estimated arrival is at or after the connecting train departure.';
+    } else if (safetyMargin < 0) {
       riskLevel = 'HIGH';
       missProbability = 0.74;
-      explanation = `Mock estimate: ${effectiveBuffer} minutes remain after transfer, below the required buffer.`;
-    } else if (effectiveBuffer < minRequired + 10) {
+
+      explanation =
+        `Available connection time is ${totalSlack.toFixed(1)} minutes, ` +
+        `below the ${requiredTransfer.toFixed(1)} minute transfer requirement.`;
+    } else if (safetyMargin < 10) {
       riskLevel = 'MODERATE';
       missProbability = 0.38;
-      explanation = 'Mock estimate: the connection has a narrow safety margin.';
+
+      explanation =
+        `Only ${safetyMargin.toFixed(1)} minutes of additional safety margin remain.`;
     } else {
       riskLevel = 'LOW';
       missProbability = 0.08;
-      explanation = 'Mock estimate: the connection has a comfortable safety margin.';
+
+      explanation =
+        `The estimated connection has ${safetyMargin.toFixed(1)} minutes ` +
+        'of additional safety margin.';
     }
 
     return ConnectionRiskOutputSchema.parse({
+      ...base,
       missProbability,
       riskLevel,
       estimatedAvailableConnectionMinutes: totalSlack,
-      predictedDelayImpactMinutes: Math.max(0, minRequired - effectiveBuffer),
+      predictedDelayImpactMinutes: Math.max(
+        0,
+        -safetyMargin,
+      ),
       explanation,
-      modelVersion: this.modelVersion,
-      predictionSource: 'MOCK_ML_PLACEHOLDER',
-      isMockPrediction: true,
     });
   }
 
@@ -161,21 +201,70 @@ class ExternalMLServiceProvider implements IMLPredictionProvider {
     );
 
     const updateTimestamp = input.trainLocation?.lastUpdatedAt;
-    const updateAgeMin = updateTimestamp
-      ? Math.max(0, (now.getTime() - new Date(updateTimestamp).getTime()) / 60000)
+
+    const updateTimeMs = updateTimestamp
+      ? Date.parse(updateTimestamp)
+      : Number.NaN;
+
+    const rawUpdateAge =
+      (now.getTime() - updateTimeMs) / 60000;
+
+    const updateAgeMin =
+      Number.isFinite(rawUpdateAge) && rawUpdateAge >= 0
+        ? rawUpdateAge
+        : 999;
+
+    const observation = input.arrivalObservation;
+
+    const observationAgeMin = observation
+      ? (now.getTime() - Date.parse(observation.observedAt)) / 60000
       : 999;
 
+    const scheduledIst = new Date(
+      scheduledArrival.getTime() + 330 * 60000,
+    );
+
+    const validObservation = Boolean(
+      observation &&
+      observation.source === 'VERIFIED_RAILWAY_FEED' &&
+      !input.isDataStale &&
+      updateAgeMin <= 10 &&
+      Number.isFinite(observationAgeMin) &&
+      observationAgeMin >= 0 &&
+      observationAgeMin <= 10 &&
+      observation.features.train_number === input.trainNumber &&
+      observation.features.station_code === input.targetStationCode &&
+      observation.boardingDate === input.boardingDate &&
+      Date.parse(observation.scheduledArrival) ===
+        scheduledArrival.getTime() &&
+      observation.features.scheduled_hour ===
+        scheduledIst.getUTCHours() &&
+      input.trainStatus !== 'CANCELLED' &&
+      input.trainStatus !== 'UNKNOWN' &&
+      input.trainStatus !== 'STALE' &&
+      input.trainStatus !== 'ARRIVED'
+    );
+
+    const nowIst = new Date(
+      now.getTime() + 330 * 60000,
+    );
+
     const request = {
+      scheduled_arrival: input.scheduledArrival,
+
+      arrival_features: validObservation
+        ? observation?.features
+        : undefined,
       dist_left_km: input.remainingDistanceKm,
       recent_speed_kmh: null,
       current_delay_min: input.reportedDelayMinutes,
       sched_left_min: schedLeftMin,
       stops_left: null,
-      hour: now.getUTCHours(),
-      weekday: now.getUTCDay(),
-      month: now.getUTCMonth() + 1,
+      hour: nowIst.getUTCHours(),
+      weekday: (nowIst.getUTCDay() + 6) % 7,
+      month: nowIst.getUTCMonth() + 1,
       fog: null,
-      update_age_min: updateAgeMin,
+      update_age_min: validObservation ? observationAgeMin : updateAgeMin,
       feed_is_stale: input.isDataStale,
     };
 
@@ -190,7 +279,10 @@ class ExternalMLServiceProvider implements IMLPredictionProvider {
       );
 
       const method = response.data.method;
-      const trainedPrediction = method === 'realtime_quantile_model';
+      const trainedPrediction =
+      validObservation &&
+      response.data.isTrainedModelPrediction === true &&
+      method === 'station_quantile_model';
 
       return ETAPredictionOutputSchema.parse({
         ...response.data,
@@ -216,48 +308,37 @@ class ExternalMLServiceProvider implements IMLPredictionProvider {
     }
   }
 
-  async predictConnectionRisk(input: ConnectionRiskInput): Promise<ConnectionRiskOutput> {
-    if (!env.mlServiceUrl) {
-      return this.fallback.predictConnectionRisk(input);
-    }
+  async predictConnectionRisk(
+    rawInput: ConnectionRiskInput,
+  ): Promise<ConnectionRiskOutput> {
+    const input = ConnectionRiskInputSchema.parse(rawInput);
 
-    try {
-      const response = await axios.post(
-        `${env.mlServiceUrl.replace(/\/+$/, '')}/predict/connection-risk`,
-        input,
-        { headers: this.headers(), timeout: 10000 },
-      );
+    const result = await this.fallback.predictConnectionRisk(input);
 
-      return ConnectionRiskOutputSchema.parse({
-        ...response.data,
-        predictionSource: 'EXTERNAL_ML_SERVICE',
-        isMockPrediction: false,
-      });
-    } catch {
-      return this.fallback.predictConnectionRisk(input);
-    }
+    return ConnectionRiskOutputSchema.parse({
+      ...result,
+      modelVersion: 'connection-rules-v2',
+      explanation:
+        result.explanation.replace(/^Mock estimate:\s*/, '') +
+        ' Rule-based assessment; not a calibrated ML probability.',
+      predictionSource: 'MOCK_ML_PLACEHOLDER',
+      isMockPrediction: true,
+    });
   }
 
-  async rankAlternatives(input: AlternativeRankingInput): Promise<AlternativeRankingOutput> {
-    if (!env.mlServiceUrl) {
-      return this.fallback.rankAlternatives(input);
-    }
+  async rankAlternatives(
+    rawInput: AlternativeRankingInput,
+  ): Promise<AlternativeRankingOutput> {
+    const input = AlternativeRankingInputSchema.parse(rawInput);
 
-    try {
-      const response = await axios.post(
-        `${env.mlServiceUrl.replace(/\/+$/, '')}/predict/rank-alternatives`,
-        input,
-        { headers: this.headers(), timeout: 10000 },
-      );
+    const result = await this.fallback.rankAlternatives(input);
 
-      return AlternativeRankingOutputSchema.parse({
-        ...response.data,
-        predictionSource: 'EXTERNAL_ML_SERVICE',
-        isMockPrediction: false,
-      });
-    } catch {
-      return this.fallback.rankAlternatives(input);
-    }
+    return AlternativeRankingOutputSchema.parse({
+      ...result,
+      modelVersion: 'alternative-ranking-rules-v1',
+      predictionSource: 'MOCK_ML_PLACEHOLDER',
+      isMockPrediction: true,
+    });
   }
 }
 

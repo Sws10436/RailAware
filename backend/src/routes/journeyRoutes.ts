@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { env } from '../config/env';
 import { AuthenticatedRequest, requireAuth } from '../middleware/authMiddleware';
 import { journeyService, validateLegConnections } from '../services/journey/journeyService';
 import { monitoringService } from '../services/monitoring/monitoringService';
@@ -12,6 +13,48 @@ import {
 export const journeyRouter = Router();
 
 journeyRouter.use(requireAuth);
+
+function containsPnr(value: unknown): boolean {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  if (Array.isArray(value)) {
+    return value.some(containsPnr);
+  }
+
+  return Object.entries(
+    value as Record<string, unknown>,
+  ).some(([key, item]) => {
+    if (
+      key.toLowerCase() === 'pnr' &&
+      item !== undefined &&
+      item !== null &&
+      item !== ''
+    ) {
+      return true;
+    }
+
+    return containsPnr(item);
+  });
+}
+
+journeyRouter.use((req, res, next) => {
+  if (
+    env.isProtectedDemo &&
+    ['POST', 'PUT', 'PATCH'].includes(req.method) &&
+    containsPnr(req.body)
+  ) {
+    res.status(400).json({
+      success: false,
+      code: 'DEMO_PNR_DISABLED',
+      message: 'Do not enter PNR numbers in demo mode.',
+    });
+    return;
+  }
+
+  next();
+});
 
 journeyRouter.post('/validate-connections', async (req, res, next) => {
   try {

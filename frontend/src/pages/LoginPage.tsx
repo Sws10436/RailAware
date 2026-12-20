@@ -4,11 +4,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { authApi, extractApiError } from '../services/api';
 
+const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
+
 export function LoginPage() {
   const { setSession } = useAuth();
   const navigate = useNavigate();
 
-  const [countryCode, setCountryCode] = useState('+91');
+  const [countryCode, setCountryCode] = useState(DEMO_MODE ? '+1' : '+91');
   const [mobileNumber, setMobileNumber] = useState('');
   const [step, setStep] = useState<'MOBILE' | 'OTP'>('MOBILE');
   const [otpCode, setOtpCode] = useState('');
@@ -84,9 +86,22 @@ export function LoginPage() {
         </h2>
         <p className="text-sm text-slate-500 mb-6">
           {step === 'MOBILE'
-            ? 'Passwordless OTP login. Enter your registered mobile number.'
-            : `We sent a 6-digit code to ${countryCode} ${mobileNumber}`}
+            ? (DEMO_MODE
+                ? 'Enter your fictional demo number to continue.'
+                : 'Passwordless OTP login. Enter your registered mobile number.')
+            : (devPreviewOtp
+                ? 'Enter the simulated verification code displayed below. No SMS was sent.'
+                : `Enter the verification code for ${countryCode} ${mobileNumber}`)}
         </p>
+
+        {DEMO_MODE && (
+          <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            <p className="font-semibold mb-1">Protected Demonstration</p>
+            <p>Use country code +1 and a fictional number between 2025550100 and 2025550199.</p>
+            <p className="mt-1">Use fictional names only. Do not enter real mobile numbers, PNRs, personal details or passenger locations.</p>
+            <p className="mt-1">OTP codes are simulated and displayed here. No real SMS is sent. Demo accounts are not private accounts.</p>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
@@ -111,12 +126,13 @@ export function LoginPage() {
           <form onSubmit={handleSendOtp} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-[#0F172A] mb-1.5">
-                Mobile Number
+                {DEMO_MODE ? 'Fictional Demo Number' : 'Mobile Number'}
               </label>
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={countryCode}
+                  readOnly={DEMO_MODE}
                   onChange={(e) => setCountryCode(e.target.value)}
                   className="w-20 px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#4338CA]"
                   aria-label="Country Code"
@@ -128,7 +144,10 @@ export function LoginPage() {
                     type="tel"
                     value={mobileNumber}
                     onChange={(e) => setMobileNumber(e.target.value)}
-                    placeholder="9876543210"
+                    placeholder={DEMO_MODE ? '2025550101' : '9876543210'}
+                    pattern={DEMO_MODE ? '20255501[0-9]{2}' : undefined}
+                    maxLength={DEMO_MODE ? 10 : 15}
+                    autoComplete={DEMO_MODE ? 'off' : 'tel-national'}
                     className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#4338CA]"
                     required
                   />

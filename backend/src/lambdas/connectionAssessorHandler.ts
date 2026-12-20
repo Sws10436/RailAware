@@ -70,6 +70,17 @@ export async function handler(event: { detail: ConnectionAssessmentRequestedDeta
       journeyId,
       legId: prevLeg.legId,
       trainNumber: prevLeg.trainNumber,
+
+      targetStationCode: prevLeg.destinationStationCode,
+      boardingDate: prevLeg.boardingDate,
+
+      arrivalObservation:
+        prevLeg.isLiveVerified &&
+        !prevLeg.isStale &&
+        prevLeg.arrivalObservation?.source ===
+          'VERIFIED_RAILWAY_FEED'
+          ? prevLeg.arrivalObservation
+          : undefined,
       passengerLocation: agg.passengerLocation
         ? {
             latitude: agg.passengerLocation.latitude,
@@ -99,7 +110,14 @@ export async function handler(event: { detail: ConnectionAssessmentRequestedDeta
       journeyId,
       connectionId: conn.connectionId,
       predictedArrival: etaOutput.predictedArrival,
-      nextTrainDeparture: nextLeg.scheduledDeparture,
+      nextTrainDeparture:
+        !nextLeg.isStale &&
+        nextLeg.trainStatus !== 'UNKNOWN' &&
+        nextLeg.trainStatus !== 'STALE' &&
+        nextLeg.estimatedDeparture &&
+        Number.isFinite(Date.parse(nextLeg.estimatedDeparture))
+          ? nextLeg.estimatedDeparture
+          : nextLeg.scheduledDeparture,
       estimatedPlatformTransferMinutes: platformTransferMinutes,
       minimumRequiredTransferMinutes: conn.minimumRequiredTransferMinutes,
       predictionConfidence: etaOutput.predictionConfidence,
@@ -110,6 +128,39 @@ export async function handler(event: { detail: ConnectionAssessmentRequestedDeta
 
     const nowIso = new Date().toISOString();
     const predictionRecord: PredictionRecord = {
+      etaModelVersion: etaOutput.modelVersion,
+      etaPredictionSource: etaOutput.predictionSource,
+      etaPredictionMethod:
+        etaOutput.predictionMethod ?? 'unknown',
+      etaIsTrainedModelPrediction:
+        etaOutput.isTrainedModelPrediction === true,
+      etaIsMockPrediction: etaOutput.isMockPrediction,
+      etaConfidenceIsCalibrated:
+        etaOutput.confidenceIsCalibrated ?? false,
+      etaWarning: etaOutput.warning ?? undefined,
+
+      arrivalP10: etaOutput.arrivalP10,
+      arrivalP50: etaOutput.arrivalP50,
+      arrivalP90: etaOutput.arrivalP90,
+
+      p10DelayMinutes: etaOutput.p10_delay_min,
+      p50DelayMinutes: etaOutput.p50_delay_min,
+      p90DelayMinutes: etaOutput.p90_delay_min,
+
+      riskPredictionMethod:
+        riskOutput.modelVersion === 'connection-rules-v2'
+          ? 'rule_based_connection_assessment'
+          : riskOutput.isMockPrediction
+            ? 'mock_estimate'
+            : 'unknown',
+
+      riskProbabilityIsCalibrated: false,
+
+      isLiveDataVerified:
+        prevLeg.isLiveVerified &&
+        nextLeg.isLiveVerified &&
+        !prevLeg.isStale &&
+        !nextLeg.isStale,
       predictionId: uuidv4(),
       journeyId,
       connectionId: conn.connectionId,
@@ -145,9 +196,13 @@ export async function handler(event: { detail: ConnectionAssessmentRequestedDeta
       predictionSource: riskOutput.predictionSource,
       isMockPrediction: riskOutput.isMockPrediction,
       dataFreshnessStatus:
-        prevLeg.isStale || nextLeg.isStale
+        prevLeg.isStale ||
+        nextLeg.isStale ||
+        prevLeg.trainStatus === 'STALE' ||
+        nextLeg.trainStatus === 'STALE'
           ? 'STALE'
-          : prevLeg.trainStatus === 'UNKNOWN'
+          : prevLeg.trainStatus === 'UNKNOWN' ||
+              nextLeg.trainStatus === 'UNKNOWN'
             ? 'INSUFFICIENT'
             : 'FRESH',
       lastAssessedAt: nowIso,
@@ -171,7 +226,13 @@ export async function handler(event: { detail: ConnectionAssessmentRequestedDeta
         passengerLocation: agg.passengerLocation,
       });
       if (alts.length > 0) {
-        topAlternativeSummary = `${alts[0].title} (${alts[0].feasibilityStatus})`;
+        const candidate = alts[0];
+
+        topAlternativeSummary =
+          `Review possible recovery option: ${candidate.title} ` +
+          `(${candidate.feasibilityStatus}). ` +
+          'Verify actual train status, transport availability, ' +
+          'boarding eligibility and tickets before travelling.';
       }
     }
 
@@ -193,8 +254,8 @@ export async function handler(event: { detail: ConnectionAssessmentRequestedDeta
             notificationType: 'CRITICAL_RISK_ALERT',
             title: `CRITICAL Connection Risk at ${conn.arrivalStationName}`,
             message: `${riskOutput.explanation} You are at serious risk of missing Train ${nextLeg.trainNumber}.`,
-            relatedTrain: `${prevLeg.trainNumber} → ${nextLeg.trainNumber}`,
-            relatedConnection: `${conn.arrivalStationCode} → ${conn.departureStationCode}`,
+            relatedTrain: `${prevLeg.trainNumber} Ã¢â€ â€™ ${nextLeg.trainNumber}`,
+            relatedConnection: `${conn.arrivalStationCode} Ã¢â€ â€™ ${conn.departureStationCode}`,
             riskLevel: 'CRITICAL',
             recommendedAction:
               topAlternativeSummary ||
@@ -217,8 +278,8 @@ export async function handler(event: { detail: ConnectionAssessmentRequestedDeta
             notificationType: 'HIGH_RISK_ALERT',
             title: `HIGH Connection Risk at ${conn.arrivalStationName}`,
             message: `${riskOutput.explanation} Prepare an alternative option for Train ${nextLeg.trainNumber}.`,
-            relatedTrain: `${prevLeg.trainNumber} → ${nextLeg.trainNumber}`,
-            relatedConnection: `${conn.arrivalStationCode} → ${conn.departureStationCode}`,
+            relatedTrain: `${prevLeg.trainNumber} Ã¢â€ â€™ ${nextLeg.trainNumber}`,
+            relatedConnection: `${conn.arrivalStationCode} Ã¢â€ â€™ ${conn.departureStationCode}`,
             riskLevel: 'HIGH',
             recommendedAction:
               topAlternativeSummary || 'Inspect prepared recovery routes on your journey screen.',
@@ -240,8 +301,8 @@ export async function handler(event: { detail: ConnectionAssessmentRequestedDeta
             notificationType: 'RISK_INCREASED',
             title: `Connection Risk Increased (${riskOutput.riskLevel})`,
             message: riskOutput.explanation,
-            relatedTrain: `${prevLeg.trainNumber} → ${nextLeg.trainNumber}`,
-            relatedConnection: `${conn.arrivalStationCode} → ${conn.departureStationCode}`,
+            relatedTrain: `${prevLeg.trainNumber} Ã¢â€ â€™ ${nextLeg.trainNumber}`,
+            relatedConnection: `${conn.arrivalStationCode} Ã¢â€ â€™ ${conn.departureStationCode}`,
             riskLevel: riskOutput.riskLevel,
             recommendedAction: 'Keep monitoring train updates.',
             dedupKey: `risk-${conn.connectionId}-${riskOutput.riskLevel}`,

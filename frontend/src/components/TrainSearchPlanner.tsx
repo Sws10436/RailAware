@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { extractApiError, journeyApi, trainApi } from '../services/api';
+import PrebookingRiskCard from './PrebookingRiskCard';
 import type {
   ConnectionValidationResult,
   TrainDetailsResponse,
@@ -49,7 +50,7 @@ function formatDuration(minutes: number): string {
   return `${h}h ${m}m`;
 }
 
-const todayIso = new Date().toISOString().slice(0, 10);
+const todayIso = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 
 export function TrainSearchPlanner() {
   const navigate = useNavigate();
@@ -113,6 +114,7 @@ export function TrainSearchPlanner() {
     let cancelled = false;
     async function loadDetails() {
       setLoadingDetails(true);
+      setDetails(null);
       setError(null);
       try {
         const d = await trainApi.getDetails(activeTrain!.trainNumber, {
@@ -188,11 +190,11 @@ export function TrainSearchPlanner() {
     const prevTrain = plannedTrains[plannedTrains.length - 1];
     const startStop = seq[startIdx];
     const startDepHhmm = startStop.scheduledDeparture || startStop.scheduledArrival || '06:00';
-    let nextDate = prevTrain?.estimatedArrival.slice(0, 10) || todayIso;
+    let nextDate = prevTrain ? new Date(new Date(prevTrain.estimatedArrival).getTime() + 330 * 60000).toISOString().slice(0, 10) : todayIso;
 
     // Auto-advance boardingDate to next day if previous train arrives later on the clock than next train departs
     if (prevTrain) {
-      const prevArrHhmm = prevTrain.newArrivalTime || prevTrain.scheduledArrivalTime;
+      const prevArrHhmm = new Date(new Date(prevTrain.estimatedArrival).getTime() + 330 * 60000).toISOString().slice(11, 16);
       if (startDepHhmm <= prevArrHhmm) {
         const d = new Date(`${nextDate}T00:00:00.000Z`);
         d.setUTCDate(d.getUTCDate() + 1);
@@ -243,7 +245,7 @@ export function TrainSearchPlanner() {
           boardingDate: t.boardingDate,
           scheduledDeparture: t.scheduledDeparture,
           scheduledArrival: t.scheduledArrival,
-          bookingStatus: 'CONFIRMED',
+          bookingStatus: undefined,
           initialDelayMinutes: t.delayMinutes,
           distanceKm: t.distanceKm,
         })),
@@ -476,33 +478,33 @@ export function TrainSearchPlanner() {
                       <div>
                         <div className="text-slate-400">Scheduled Dep</div>
                         <div className="font-semibold text-[#0B1D39]">
-                          {t.scheduledDepartureTime} UTC
+                          {t.scheduledDepartureTime} IST
                         </div>
                       </div>
                       <div>
                         <div className="text-slate-400">Scheduled Arr</div>
                         <div className="font-semibold text-[#0B1D39]">
-                          {t.scheduledArrivalTime} UTC
+                          {t.scheduledArrivalTime} IST
                         </div>
                       </div>
                       <div>
-                        <div className="text-slate-400">Delayed By</div>
+                        <div className="text-slate-400">Scenario Delay</div>
                         <div
                           className={`font-bold ${
                             t.delayMinutes > 0 ? 'text-orange-600' : 'text-emerald-700'
                           }`}
                         >
-                          {t.delayMinutes > 0 ? `+${t.delayMinutes} min` : 'On time (0m)'}
+                          {t.delayMinutes > 0 ? `+${t.delayMinutes} min` : 'Assumed delay: 0 min'}
                         </div>
                       </div>
                       <div>
-                        <div className="text-slate-400">New Arrival Time</div>
+                        <div className="text-slate-400">Estimated Arrival</div>
                         <div
                           className={`font-bold ${
                             t.delayMinutes > 0 ? 'text-orange-700' : 'text-[#0B1D39]'
                           }`}
                         >
-                          {t.newArrivalTime} UTC
+                          {t.newArrivalTime} IST
                         </div>
                       </div>
                       <div>
@@ -585,7 +587,7 @@ export function TrainSearchPlanner() {
           <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs text-slate-600">
               {savedJourneyId
-                ? 'Your journey and train details are saved to your Dashboard and monitored live.'
+                ? 'Your journey is saved to your Dashboard. Monitoring uses demo data unless live verification is available.'
                 : 'Click below to save and view your journey.'}
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -602,7 +604,7 @@ export function TrainSearchPlanner() {
                 onClick={handleSaveProtectedJourney}
                 className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[#4338CA] hover:bg-[#3730A3] text-white text-xs font-semibold disabled:opacity-50"
               >
-                {saving ? 'Saving...' : 'Open Live Monitor'}
+                {saving ? 'Saving...' : 'Open Journey Monitor'}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -690,7 +692,11 @@ export function TrainSearchPlanner() {
                       </span>
                       <span className="text-sm font-bold text-[#0F172A]">{tr.trainName}</span>
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#EEF2FF] text-[#4338CA] font-medium">
-                        {tr.dataSource === 'SUPABASE_CATALOG' ? 'Supabase' : 'Sample'}
+                        {String(tr.dataSource) === 'HISTORICAL_TIMETABLE'
+                          ? 'Historical timetable - not live'
+                          : tr.dataSource === 'SUPABASE_CATALOG'
+                            ? 'Supabase catalog'
+                            : 'Sample catalog'}
                       </span>
                     </div>
                     <div className="text-xs text-slate-600 mt-1">
@@ -707,7 +713,7 @@ export function TrainSearchPlanner() {
                       {tr.summary?.distanceKm ?? 0} km
                     </div>
                     <div className="text-slate-500">
-                      {tr.summary?.scheduledDepartureTime} → {tr.summary?.scheduledArrivalTime} UTC
+                      {tr.summary?.scheduledDepartureTime} → {tr.summary?.scheduledArrivalTime} IST
                     </div>
                   </div>
                 </button>
@@ -822,7 +828,7 @@ export function TrainSearchPlanner() {
                     <div>
                       <div className="text-slate-400">Scheduled Departure</div>
                       <div className="font-bold text-[#0B1D39] mt-0.5">
-                        {details.scheduledDepartureTime} UTC
+                        {details.scheduledDepartureTime} IST
                       </div>
                       <div className="text-[11px] text-slate-500">
                         {details.boardingStop.stationCode}
@@ -831,14 +837,14 @@ export function TrainSearchPlanner() {
                     <div>
                       <div className="text-slate-400">Scheduled Arrival</div>
                       <div className="font-bold text-[#0B1D39] mt-0.5">
-                        {details.scheduledArrivalTime} UTC
+                        {details.scheduledArrivalTime} IST
                       </div>
                       <div className="text-[11px] text-slate-500">
                         {details.destinationStop.stationCode}
                       </div>
                     </div>
                     <div>
-                      <div className="text-slate-400">Delayed By</div>
+                      <div className="text-slate-400">Scenario Delay</div>
                       <div
                         className={`font-bold mt-0.5 ${
                           details.delayMinutes > 0 ? 'text-orange-600' : 'text-emerald-700'
@@ -846,17 +852,17 @@ export function TrainSearchPlanner() {
                       >
                         {details.delayMinutes > 0
                           ? `+${details.delayMinutes} min`
-                          : 'On Time (0 min)'}
+                          : 'Assumed delay: 0 min'}
                       </div>
                     </div>
                     <div>
-                      <div className="text-slate-400">New Arrival Time</div>
+                      <div className="text-slate-400">Estimated Arrival</div>
                       <div
                         className={`font-bold mt-0.5 ${
                           details.delayMinutes > 0 ? 'text-orange-700' : 'text-[#0B1D39]'
                         }`}
                       >
-                        {details.newArrivalTime} UTC
+                        {details.newArrivalTime} IST
                       </div>
                       {details.delayMinutes > 0 && (
                         <div className="text-[10px] text-orange-600">
@@ -885,9 +891,28 @@ export function TrainSearchPlanner() {
                     </div>
                   </div>
 
+                  {lastTrain && (
+                    <PrebookingRiskCard
+                      key={JSON.stringify([
+                        lastTrain.id,
+                        details.trainNumber,
+                        details.boardingStop.stationCode,
+                        lastTrain.scheduledArrival,
+                        details.scheduledDeparture,
+                      ])}
+                      firstTrainNumber={lastTrain.trainNumber}
+                      secondTrainNumber={details.trainNumber}
+                      arrivalStationCode={lastTrain.destinationStationCode}
+                      departureStationCode={details.boardingStop.stationCode}
+                      scheduledArrival={lastTrain.scheduledArrival}
+                      scheduledDeparture={details.scheduledDeparture}
+                    />
+                  )}
+
                   <div className="flex justify-end">
                     <button
                       type="button"
+                      disabled={saving || validating || loadingDetails}
                       onClick={handleAddTrainToList}
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4338CA] hover:bg-[#3730A3] text-white text-xs sm:text-sm font-semibold"
                     >

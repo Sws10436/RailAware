@@ -5,3 +5,25 @@ backend/.env
 frontend/.env
 backend/data/
 *.log
+# Private configuration and generated artifacts
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.tsbuildinfo
+.pytest_cache/
+.mypy_cache/
+coverage/
+*.pem
+*.key
+*.pfx
+*.p12
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+Start-FogModeDemo.ps1
+RepositoryCleanupBackup-*/
