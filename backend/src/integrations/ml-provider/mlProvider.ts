@@ -274,7 +274,7 @@ class ExternalMLServiceProvider implements IMLPredictionProvider {
         request,
         {
           headers: this.headers(),
-          timeout: 10000,
+          timeout: process.env.DEMO_CLOUD_MODE === 'true' ? 120000 : 10000,
         },
       );
 

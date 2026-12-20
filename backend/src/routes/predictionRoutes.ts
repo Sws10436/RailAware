@@ -122,7 +122,7 @@ predictionRouter.post('/prebooking-risk', async (req, res, next) => {
       `${env.mlServiceUrl.replace(/\/+$/, '')}/predict/prebooking-risk`,
       input,
       {
-        timeout: 30000,
+        timeout: process.env.DEMO_CLOUD_MODE === 'true' ? 120000 : 30000,
         headers: env.mlServiceApiKey
           ? { 'x-api-key': env.mlServiceApiKey }
           : undefined,

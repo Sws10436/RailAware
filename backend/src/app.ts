@@ -54,6 +54,11 @@ export function createApp() {
     max: env.isTest ? 5000 : 500,
     standardHeaders: true,
     legacyHeaders: false,
+    // Cloud health probes must not consume the application API quota.
+    skip: (req) =>
+      process.env.DEMO_CLOUD_MODE === 'true' &&
+      (req.method === 'GET' || req.method === 'HEAD') &&
+      req.path === '/health',
   });
 
   app.use('/api', apiLimiter);

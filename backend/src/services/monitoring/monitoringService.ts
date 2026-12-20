@@ -11,6 +11,7 @@ import { badRequest } from '../../utils/errors';
 import { journeyService } from '../journey/journeyService';
 
 let schedulerHandle: NodeJS.Timeout | null = null;
+let scheduledTickRunning = false;
 let busInitialized = false;
 
 export function initializeEventDrivenPipeline(): void {
@@ -34,15 +35,26 @@ export function initializeEventDrivenPipeline(): void {
 
 export function startScheduledMonitoringLoop(): void {
   if (schedulerHandle || env.isTest) return;
+
   schedulerHandle = setInterval(async () => {
+    // Prevent slow ML requests from creating overlapping scheduled ticks.
+    if (scheduledTickRunning) {
+      return;
+    }
+
+    scheduledTickRunning = true;
+
     try {
       await trainMonitorHandler({ detailType: 'fogmode.monitoring.tick' });
     } catch (err) {
       logger.error('Scheduled monitoring tick failed', {
         error: err instanceof Error ? err.message : String(err),
       });
+    } finally {
+      scheduledTickRunning = false;
     }
   }, env.monitoringIntervalMs);
+
   schedulerHandle.unref();
 }
 

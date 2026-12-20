@@ -1,0 +1,64 @@
+# Deny everything by default.
+**
+
+# Backend build inputs.
+!backend/
+!backend/package.json
+!backend/package-lock.json
+!backend/tsconfig.json
+!backend/src/
+!backend/src/**
+
+# Frontend build inputs.
+!frontend/
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/tsconfig*.json
+!frontend/vite.config.*
+!frontend/tailwind.config.*
+!frontend/postcss.config.*
+!frontend/src/
+!frontend/src/**
+!frontend/public/
+!frontend/public/**
+
+# Cloud infrastructure.
+!infrastructure/
+!infrastructure/cloud/
+!infrastructure/cloud/bootstrap_database.py
+!infrastructure/cloud/start-cloud.sh
+!infrastructure/dynamodb/
+!infrastructure/dynamodb/table.json
+
+# Only the required historical CSV.
+!ml-service/
+!ml-service/data/
+!ml-service/data/processed/
+!ml-service/data/processed/dynamodb_train_schedules.csv
+
+# Docker configuration.
+!Dockerfile
+!.dockerignore
+
+# Always exclude private and generated files.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+**/*.log
+**/*.bak
+**/*.pyc
+**/__pycache__/
+**/node_modules/
+**/dist/
+**/.git/
+**/.venv/
+**/venv/
+**/coverage/
+**/Start-FogModeDemo.ps1

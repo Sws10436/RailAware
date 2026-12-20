@@ -21,7 +21,7 @@ const baseURL =
 
 export const apiClient = axios.create({
   baseURL,
-  timeout: 15000,
+  timeout: import.meta.env.VITE_CLOUD_DEMO === 'true' ? 150000 : 15000,
 });
 
 apiClient.interceptors.request.use((config) => {

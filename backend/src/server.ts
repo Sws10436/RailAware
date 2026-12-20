@@ -11,7 +11,12 @@ async function main() {
   const app = createApp();
   startScheduledMonitoringLoop();
 
-  app.listen(env.port, '127.0.0.1', () => {
+  const host =
+    process.env.DEMO_CLOUD_MODE === 'true'
+      ? '0.0.0.0'
+      : '127.0.0.1';
+
+  app.listen(env.port, host, () => {
     logger.info(`Fog Mode backend listening on http://localhost:${env.port}`, {
       dynamoDbMode: env.dynamoDbMode,
       eventBusMode: env.eventBusMode,

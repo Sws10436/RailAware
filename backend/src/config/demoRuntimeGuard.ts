@@ -1,6 +1,15 @@
 import { env } from './env';
 
 export function assertSafeRuntime(): void {
+  const cloudDemo =
+    process.env.DEMO_CLOUD_MODE === 'true';
+
+  if (cloudDemo && !env.isProtectedDemo) {
+    throw new Error(
+      'Cloud demo requires protected demo safeguards.',
+    );
+  }
+
   if (!env.isProtectedDemo) {
     if (
       env.isProduction &&
@@ -112,11 +121,44 @@ export function assertSafeRuntime(): void {
     'Demo requires the integrated ML service.',
   );
 
-  requireCondition(
-    env.mlServiceUrl ===
-      'http://127.0.0.1:8001',
-    'ML service must use its local endpoint.',
-  );
+  if (cloudDemo) {
+    requireCondition(
+      process.env.RENDER === 'true',
+      'Cloud demo requires the Render runtime.',
+    );
+
+    requireCondition(
+      process.env.DEMO_PUBLIC_ACCESS === 'true',
+      'Cloud demo requires explicit public access.',
+    );
+
+    requireCondition(
+      env.mlServiceUrl ===
+        'https://fog-mode-ml.onrender.com',
+      'Cloud ML endpoint is not approved.',
+    );
+
+    requireCondition(
+      /^[a-f0-9]{64}$/i.test(env.mlServiceApiKey),
+      'Cloud ML authentication key is required.',
+    );
+
+    requireCondition(
+      ![
+        password,
+        accessSecret,
+        env.jwtSecret,
+        env.otpHmacSecret,
+      ].includes(env.mlServiceApiKey),
+      'Cloud ML key must be distinct from authentication secrets.',
+    );
+  } else {
+    requireCondition(
+      env.mlServiceUrl ===
+        'http://127.0.0.1:8001',
+      'ML service must use its local endpoint.',
+    );
+  }
 
   requireCondition(
     !env.supabaseEnabled,
@@ -139,10 +181,21 @@ export function assertSafeRuntime(): void {
     'Historical timetable table is incorrect.',
   );
 
-  requireCondition(
-    env.port === 4000,
-    'Demo backend must use port 4000.',
-  );
+  if (cloudDemo) {
+    requireCondition(
+      Number.isInteger(env.port) &&
+        env.port >= 1024 &&
+        env.port <= 65535 &&
+        env.port !== 8000 &&
+        Boolean(process.env.PORT),
+      'Cloud backend requires a valid assigned port.',
+    );
+  } else {
+    requireCondition(
+      env.port === 4000,
+      'Demo backend must use port 4000.',
+    );
+  }
 
   requireCondition(
     Number.isFinite(env.monitoringIntervalMs) &&
