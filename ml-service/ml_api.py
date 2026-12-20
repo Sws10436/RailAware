@@ -7,7 +7,12 @@ import json
 from pathlib import Path
 from functools import lru_cache
 
-from fastapi import FastAPI, HTTPException
+import os
+import hmac
+import re
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ml_inference import load_models, predict_arrival
@@ -51,13 +56,53 @@ async def lifespan(app: FastAPI):
     yield
 
 
+# FOG_MODE_CLOUD_SECURITY_V1
+
+CLOUD_MODE = (
+    os.getenv("RENDER", "").lower() == "true"
+    or os.getenv("ML_CLOUD_MODE", "").lower() == "true"
+)
+
+ML_API_KEY = os.getenv("ML_SERVICE_API_KEY", "")
+
+if CLOUD_MODE and not re.fullmatch(
+    r"[a-fA-F0-9]{64}", ML_API_KEY
+):
+    raise RuntimeError(
+        "Cloud ML service requires a 64-character hexadecimal API key"
+    )
+
 app = FastAPI(
     title="Fog Mode ML Service",
     description="Trained LightGBM railway prediction service",
     version="2.0.0",
     lifespan=lifespan,
+    docs_url=None if CLOUD_MODE else "/docs",
+    redoc_url=None if CLOUD_MODE else "/redoc",
+    openapi_url=None if CLOUD_MODE else "/openapi.json",
 )
 
+
+
+@app.middleware("http")
+async def protect_ml_endpoints(request: Request, call_next):
+    if ML_API_KEY or CLOUD_MODE:
+        if not (
+            request.method in ("GET", "HEAD")
+            and request.url.path in ("/", "/health")
+        ):
+            supplied = request.headers.get("x-api-key", "")
+
+            if not hmac.compare_digest(
+                supplied.encode("utf-8"),
+                ML_API_KEY.encode("utf-8")
+            ):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Unauthorized ML request"}
+                )
+
+    return await call_next(request)
 
 class PrebookingRequest(BaseModel):
     first_train_number: str
