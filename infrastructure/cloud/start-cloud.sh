@@ -6,6 +6,7 @@ umask 077
 
 DB_PID=""
 APP_PID=""
+STARTUP_PID=""
 
 SEED_DIR="/opt/database-seed"
 DB_DIR="/app/runtime/database"
@@ -23,6 +24,11 @@ cleanup() {
     trap - EXIT TERM INT
 
     log "Stopping cloud runtime"
+
+    if [[ -n "$STARTUP_PID" ]]; then
+        kill -TERM "$STARTUP_PID" 2>/dev/null || true
+        wait "$STARTUP_PID" 2>/dev/null || true
+    fi
 
     if [[ -n "$APP_PID" ]]; then
         kill -TERM "$APP_PID" 2>/dev/null || true
@@ -136,6 +142,63 @@ fi
 # Start DynamoDB Local.
 # ----------------------------------------------------------
 
+log "Reserving public application port $PORT"
+
+node -e '
+const http = require("node:http");
+
+const server = http.createServer((req, res) => {
+    res.writeHead(503, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        "Retry-After": "5",
+        "Connection": "close"
+    });
+
+    res.end(JSON.stringify({
+        status: "STARTING"
+    }));
+});
+
+server.on("error", error => {
+    console.error("[RailAware] Startup listener: " + error.message);
+    process.exit(1);
+});
+
+server.listen(Number(process.env.PORT), "0.0.0.0", () => {
+    console.log("[RailAware] Public startup listener ready");
+});
+' &
+
+STARTUP_PID=$!
+
+PORT_READY=false
+
+for attempt in $(seq 1 30); do
+
+    kill -0 "$STARTUP_PID" 2>/dev/null \
+        || fail "Startup listener exited"
+
+    HTTP_CODE="$(curl \
+        --silent \
+        --max-time 2 \
+        --output /dev/null \
+        --write-out '%{http_code}' \
+        "http://127.0.0.1:${PORT}/api/health" \
+        || true)"
+
+    if [[ "$HTTP_CODE" == "503" ]]; then
+        PORT_READY=true
+        break
+    fi
+
+    sleep 1
+
+done
+
+[[ "$PORT_READY" == "true" ]] \
+    || fail "Public startup listener unavailable"
+
 log "Starting DynamoDB Local"
 
 java \
@@ -193,12 +256,12 @@ async function main() {
                             TableName: table
                         }),
                         {
-                            abortSignal: AbortSignal.timeout(3000)
+                            abortSignal: AbortSignal.timeout(15000)
                         }
                     );
 
                     if (result.Table?.TableStatus !== 'ACTIVE') {
-                        throw new Error('Table not active');
+                        throw new Error(`Table ${table} not active: ${result.Table?.TableStatus || "missing"}`);
                     }
 
                     if (table === 'FogMode_TrainSchedules') {
@@ -210,17 +273,22 @@ async function main() {
                                 );
 
                         if (!index || index.IndexStatus !== 'ACTIVE') {
-                            throw new Error('Historical index not active');
+                            throw new Error(`Historical index not active: ${index?.IndexStatus || "missing"}`);
                         }
                     }
                 }
 
                 console.log('[RailAware] Both database tables ready');
                 return;
-            } catch {
-                if (attempt % 5 === 0) {
+            } catch (error) {
+                if (attempt === 1 || attempt % 5 === 0) {
+                    const name = error?.name || 'UnknownError';
+                    const message = String(
+                        error?.message || 'No error message'
+                    ).slice(0, 300);
+
                     console.log(
-                        `[RailAware] Database readiness attempt ${attempt}/60`
+                        `[RailAware] Database readiness attempt ${attempt}/60: ${name}: ${message}`
                     );
                 }
 
@@ -246,6 +314,12 @@ kill -0 "$DB_PID" 2>/dev/null \
 # ----------------------------------------------------------
 # Start the Express application.
 # ----------------------------------------------------------
+
+log "Releasing temporary startup listener"
+
+kill -TERM "$STARTUP_PID"
+wait "$STARTUP_PID" 2>/dev/null || true
+STARTUP_PID=""
 
 log "Starting RailAware web application"
 
