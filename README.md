@@ -606,7 +606,7 @@ Git LFS is required when cloning the complete ML runtime.
 ## Repository Structure
 
 ```text
-FOG-MODE-FULLSTACK/
+RailAware/
 |
 |-- frontend/
 |   |-- src/
@@ -665,8 +665,8 @@ used without paid external API credentials.
 
 ```bash
 git lfs install
-git clone https://github.com/Sws10436/FOG-MODE-FULLSTACK.git
-cd FOG-MODE-FULLSTACK
+git clone https://github.com/Sws10436/RailAware.git
+cd RailAware
 git lfs pull
 ```
 
