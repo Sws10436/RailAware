@@ -209,8 +209,8 @@ java \
     -XX:ActiveProcessorCount=1 \
     -Djava.library.path=/opt/dynamodb/DynamoDBLocal_lib \
     -Djava.net.preferIPv4Stack=true \
-    --class-path "/opt/dynamodb/DynamoDBLocal.jar:/opt/dynamodb/DynamoDBLocal_lib/*" \
-    /opt/dynamodb/LoopbackDynamoDB.java \
+    -cp "/opt/dynamodb:/opt/dynamodb/DynamoDBLocal.jar:/opt/dynamodb/DynamoDBLocal_lib/*" \
+    LoopbackDynamoDB \
     -sharedDb \
     -disableTelemetry \
     -port 8000 \

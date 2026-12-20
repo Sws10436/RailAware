@@ -154,6 +154,46 @@ COPY --from=database-build --chown=node:node \
     /opt/database-seed /opt/database-seed
 
 COPY infrastructure/cloud/LoopbackDynamoDB.java /opt/dynamodb/LoopbackDynamoDB.java
+
+RUN javac --release 17 \
+        -d /opt/dynamodb \
+        /opt/dynamodb/LoopbackDynamoDB.java \
+    && test -s /opt/dynamodb/LoopbackDynamoDB.class
+
+RUN --network=none set -eu; \
+    java \
+        -Xms32m \
+        -Xmx128m \
+        -XX:+UseSerialGC \
+        -XX:ActiveProcessorCount=1 \
+        -Djava.net.preferIPv4Stack=true \
+        -Djava.library.path=/opt/dynamodb/DynamoDBLocal_lib \
+        -cp "/opt/dynamodb:/opt/dynamodb/DynamoDBLocal.jar:/opt/dynamodb/DynamoDBLocal_lib/*" \
+        LoopbackDynamoDB \
+        -inMemory \
+        -sharedDb \
+        -disableTelemetry \
+        -port 8000 \
+        > /tmp/loopback-build-test.log 2>&1 & \
+    db_pid=$!; \
+    trap 'cat /tmp/loopback-build-test.log; kill "$db_pid" 2>/dev/null || true; wait "$db_pid" 2>/dev/null || true' EXIT; \
+    ready=0; \
+    for attempt in $(seq 1 60); do \
+        kill -0 "$db_pid" 2>/dev/null || exit 1; \
+        if curl --silent --max-time 2 \
+            http://127.0.0.1:8000/ > /dev/null; then \
+            ready=1; \
+            break; \
+        fi; \
+        sleep 1; \
+    done; \
+    test "$ready" = 1; \
+    node -e 'const fs=require("fs"); const read=p=>fs.existsSync(p)?fs.readFileSync(p,"utf8").trim().split("\n").slice(1).map(l=>l.trim().split(/\s+/)).filter(f=>f[3]==="0A"&&f[1].endsWith(":1F40")).map(f=>f[1]):[]; const v4=read("/proc/net/tcp"),v6=read("/proc/net/tcp6"); if(v4.length!==1||v4[0]!=="0100007F:1F40"||v6.length!==0)throw Error("Unsafe database socket "+JSON.stringify({v4,v6})); console.log("PASS: Actual cloud JAR loopback isolation");'; \
+    kill "$db_pid"; \
+    wait "$db_pid" || true; \
+    cat /tmp/loopback-build-test.log; \
+    trap - EXIT; \
+    rm -f /tmp/loopback-build-test.log
 COPY infrastructure/cloud/start-cloud.sh \
     /usr/local/bin/start-cloud.sh
 
