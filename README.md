@@ -22,6 +22,73 @@ a missed connection leaves you stranded.*
 
 ---
 
+<!-- RAILAWARE_LIVE_DEPLOYMENT_START -->
+
+## Live Cloud Deployment
+
+**RailAware is deployed and publicly accessible.**
+
+| Resource | Link |
+| --- | --- |
+| Live application | [Open RailAware](https://railaware-pi6i.onrender.com) |
+| Source repository | [GitHub - RailAware](https://github.com/Sws10436/RailAware) |
+| Backend health | [API health](https://railaware-pi6i.onrender.com/api/health) |
+| ML service health | [ML health](https://fog-mode-ml.onrender.com/health) |
+
+### Try the Demo
+
+1. Open the live application.
+2. Register using a fictional US demo phone number in the reserved 202-555-0100 to 202-555-0199 range.
+3. Use the simulated OTP displayed by the application.
+4. Create a connecting railway journey.
+5. Explore historical pre-booking connection risk.
+6. Use the journey monitor and scenario simulator to explore delays, connection risk, recovery alternatives and in-app alerts.
+
+Do not enter real phone numbers, passenger details, PNRs or location information. Demo authentication is simulated and is not suitable for production identity verification.
+
+### Deployment Architecture
+
+The application is hosted as a Docker-based Render web service containing the React frontend, Express backend and DynamoDB Local database.
+
+The trained LightGBM models are hosted separately through a FastAPI ML service on Render.
+
+- Frontend and backend are served from the same public origin.
+- DynamoDB Local is restricted to the container loopback interface.
+- The historical database seed contains 186,119 validated railway timetable records.
+- The ML prediction service requires server-side API authentication for prediction requests.
+- The cloud application operates independently of the developer's laptop.
+- No paid infrastructure was requested for this demonstration.
+
+### Deployment Verification
+
+Verified on 20 December 2026:
+
+- Docker image build and cloud runtime startup.
+- Java 17 compatibility with the deployed DynamoDB Local version.
+- Build-time and runtime database socket isolation.
+- Readiness of both DynamoDB tables.
+- Six of six public endpoint checks passed.
+- All four ML model bundles loaded.
+- Demo registration, login and dashboard access.
+- Historical pre-booking risk prediction.
+- Journey creation and monitoring.
+- Simulated delay and critical connection risk.
+- Recovery alternatives and in-app notifications.
+- Journey and simulated delay persistence across browser refresh.
+
+### Demo Limitations
+
+- Render free instances may sleep during inactivity. Initial requests can take longer while services restart.
+- DynamoDB Local uses ephemeral cloud storage. Demo records may be lost when the instance restarts or is redeployed.
+- Railway timetables and historical ML data are not verified live railway information.
+- Train observations, OTP delivery and the EventBridge/Lambda/SNS-style event pipeline are simulated.
+- DynamoDB Local uses AWS-compatible APIs but is not a managed AWS DynamoDB deployment.
+- Arrival estimates fall back to timetable-based calculations when verified station observations are unavailable.
+- Historical risk estimates are advisory and do not represent guaranteed passenger outcomes.
+- Current train schedules, cancellations, platforms and seat availability must be verified through official railway sources.
+
+<!-- RAILAWARE_LIVE_DEPLOYMENT_END -->
+
 ## Table of Contents
 
 - [Overview](#overview)
