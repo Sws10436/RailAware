@@ -209,15 +209,15 @@ railway services before booking or travelling.
 
 ### 7. Interactive Journey Demonstration
 
-The protected demo supports controlled delay simulation
+The demonstration supports controlled delay simulation
 to demonstrate how a journey can transition from a
 lower-risk state to a critical connection.
 
 The demonstration uses fictional passenger accounts and
 simulated railway conditions.
 
-GPS collection and PNR entry are disabled in the protected
-public demonstration.
+GPS collection and PNR entry are disabled in the public
+demonstration, including password-free access mode.
 
 ## Passenger Workflow
 
@@ -244,7 +244,7 @@ flowchart TD
     U["Passenger Browser"] --> UI["React + TypeScript Frontend"]
     UI --> API["Express REST API"]
 
-    API --> AUTH["Demo Authentication and Access Gate"]
+    API --> AUTH["Demo Authentication and Optional Access Gate"]
     API --> PLAN["Journey Planning and Management"]
     API --> MLCLIENT["External ML Provider"]
 
@@ -359,7 +359,7 @@ Stored entities include:
 - Alternative recommendations.
 - Notifications and alert deduplication markers.
 
-The protected demonstration uses the application table
+The demonstration uses the isolated application table
 `FogModeDemo`, isolated from the development application
 table `FogModeMain`.
 
@@ -849,7 +849,9 @@ Development verification included:
 - Calibrated connection prediction.
 - Arrival inference and quantile prediction.
 - DynamoDB Local persistence and retrieval.
-- Protected demo access.
+- Password-protected and password-free demo access.
+- Dedicated access middleware tests (19 passed).
+- Public production endpoint checks (7 passed).
 - User-scoped journey operations.
 - Controlled delay simulation.
 - Critical connection assessment.
@@ -876,7 +878,7 @@ operational railway accuracy, throughput or scalability.
 | Trained ML inference | Locally validated |
 | Cloud ML service | Deployed on Render |
 | DynamoDB Local integration | Validated in development |
-| Protected full-stack demo | Demonstrated through a temporary public tunnel |
+| Public full-stack demo | Password-free access verified through a temporary public tunnel |
 | Managed AWS infrastructure | Defined; deployment unverified |
 | Independent full-stack cloud hosting | Not completed |
 
@@ -916,10 +918,12 @@ complete deployed cloud stack.
 
 ## Security and Privacy
 
-The protected demonstration incorporates:
+The demonstration incorporates:
 
-- Password-based access gating.
-- Signed access cookies.
+- Optional password-based access gating, enabled by default in protected demo mode.
+- Signed access cookies when the password gate is enabled.
+- Password-free public access when explicitly configured.
+- Same-origin request protection and no-store response headers.
 - JWT-based application authentication.
 - User-scoped journey authorization.
 - Fictional demonstration accounts.
@@ -928,6 +932,42 @@ The protected demonstration incorporates:
 - API-key protection for cloud ML predictions.
 - Local database endpoint configuration.
 - Environment-based secret management.
+
+### Public Demonstration Access
+
+The temporary hackathon demonstration allows visitors to
+open the RailAware login page without a separate website
+access password.
+
+The public access option bypasses only the outer password
+gate. The demo runtime guard, fictional-account restrictions,
+JWT authentication, journey authorization, cross-site request
+protection and privacy restrictions remain enabled.
+
+For an existing correctly configured protected demo runtime:
+
+```dotenv
+DEMO_ACCESS_ENABLED=true
+DEMO_PUBLIC_ACCESS=true
+```
+
+The public access option defaults to disabled when
+`DEMO_PUBLIC_ACCESS` is absent or false. Existing strong
+password and secret configuration requirements remain in
+place, allowing password-protected access to be restored.
+
+These two settings alone are not a complete demo runtime
+configuration. All existing runtime guard requirements must
+also be satisfied.
+
+Simulated OTP is not genuine identity verification.
+Visitors who know a fictional account number may be able
+to access that demonstration account. Do not enter real
+passenger information or use this prototype for sensitive
+journeys.
+
+The temporary public tunnel depends on the development
+machine and its local services remaining online.
 
 The demo authentication mechanism is intended for
 controlled demonstrations, not real passenger identity

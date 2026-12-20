@@ -168,6 +168,25 @@ export function createDemoAccessRouter(): Router {
     next();
   });
 
+  // Public hackathon mode bypasses only the outer password gate.
+  // Demo runtime, privacy, authorization and cross-site protections
+  // remain enabled through DEMO_ACCESS_ENABLED.
+  if (process.env.DEMO_PUBLIC_ACCESS === 'true') {
+    router.get('/demo-access', (_req, res) => {
+      res.redirect(303, '/');
+    });
+
+    router.post('/demo-access', (_req, res) => {
+      res.status(404).json({
+        success: false,
+        code: 'DEMO_PASSWORD_GATE_DISABLED',
+        message: 'The public demonstration does not require an access password.',
+      });
+    });
+
+    return router;
+  }
+
   router.get('/demo-access', (_req, res) => {
     res.status(200).type('html').send(loginPage);
   });
