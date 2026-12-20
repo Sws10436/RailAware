@@ -135,7 +135,7 @@ export function DashboardPage() {
                 <TrainFront className="w-10 h-10 text-[#4338CA] mx-auto mb-3" />
                 <h3 className="text-sm font-semibold text-[#0F172A]">No journeys saved yet</h3>
                 <p className="text-xs text-slate-500 mt-1 mb-4">
-                  Search for your trains and add connecting legs so Fog Mode can monitor your route and alert you if a connection is at risk.
+                  Search for your trains and add connecting legs so RailAware can monitor your route and alert you if a connection is at risk.
                 </p>
                 <Link
                   to="/trains"

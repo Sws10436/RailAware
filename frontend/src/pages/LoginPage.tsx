@@ -76,8 +76,9 @@ export function LoginPage() {
             <ShieldAlert className="w-6 h-6 text-[#10B981]" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-[#0F172A]">Fog Mode</h1>
-            <p className="text-xs text-slate-500">Multi-Leg Train Connection Protection</p>
+            <h1 className="text-xl font-bold text-[#0F172A]">RailAware</h1>
+            <p className="text-xs text-slate-500">AI-Powered Railway Journey Intelligence</p>
+            <p className="text-xs text-slate-500 mt-0.5">Anticipate Risks. Travel Smarter.</p>
           </div>
         </div>
 
@@ -207,7 +208,7 @@ export function LoginPage() {
         )}
 
         <div className="mt-6 pt-5 border-t border-slate-100 text-center text-xs text-slate-600">
-          New to Fog Mode?{' '}
+          New to RailAware?{' '}
           <Link to="/register" className="text-[#4338CA] font-semibold hover:underline">
             Create an account
           </Link>

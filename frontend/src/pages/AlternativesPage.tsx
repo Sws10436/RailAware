@@ -1,3 +1,4 @@
+import { formatAlternativeStatus, alternativeVerificationNotice } from '../utils/alternativePresentation';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Bus, Car, ExternalLink, Info, TrainFront } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
@@ -121,7 +122,7 @@ export function AlternativesPage() {
                             ? 'text-orange-700'
                             : 'text-emerald-700'
                     }`}>
-                      {alt.feasibilityStatus} · Rule-based rank {Math.round(alt.rankScore)}/100
+                      {formatAlternativeStatus(alt)} · Rule-based rank {Math.round(alt.rankScore)}/100
                     </span>
                   </div>
 
@@ -149,6 +150,12 @@ export function AlternativesPage() {
                       </div>
                     </div>
                   </div>
+
+                  {alternativeVerificationNotice(alt) && (
+                    <p className="text-[11px] leading-relaxed text-amber-800 bg-amber-50 rounded-lg p-2">
+                      {alternativeVerificationNotice(alt)}
+                    </p>
+                  )}
 
                   {alt.metadata?.boardingCaveat && (
                     <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex gap-2">

@@ -272,7 +272,7 @@ export function CreateJourneyPage() {
         <div>
           <h1 className="text-2xl font-bold text-[#0F172A]">Create Protected Journey</h1>
           <p className="text-sm text-slate-500">
-            Search trains by number/name or enter legs manually so Fog Mode can monitor every intermediate connection.
+            Search trains by number/name or enter legs manually so RailAware can monitor every intermediate connection.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

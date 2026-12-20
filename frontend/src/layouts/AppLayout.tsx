@@ -28,10 +28,10 @@ export function AppLayout({ unreadCount }: { unreadCount: number }) {
             </div>
             <div>
               <div className="font-bold text-base tracking-tight text-[#0F172A] leading-none">
-                FOG MODE
+                RailAware
               </div>
               <div className="text-[11px] text-slate-500 font-medium mt-0.5">
-                Connection Protection
+                Anticipate Risks. Travel Smarter.
               </div>
             </div>
           </Link>

@@ -1,3 +1,4 @@
+import { formatAlternativeStatus, alternativeVerificationNotice } from '../utils/alternativePresentation';
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -487,12 +488,18 @@ export function JourneyMonitorPage() {
                               ? 'text-orange-700'
                               : 'text-emerald-700'
                       }`}>
-                        {alt.feasibilityStatus} · Rule-based rank {Math.round(alt.rankScore)}/100
+                        {formatAlternativeStatus(alt)} · Rule-based rank {Math.round(alt.rankScore)}/100
                       </span>
                     </div>
                     <div className="text-sm font-bold text-[#0B1D39] mt-1">{alt.title}</div>
                     <p className="text-xs text-slate-600 mt-0.5">{alt.summary}</p>
-                    {alt.metadata?.boardingCaveat && (
+                    {alternativeVerificationNotice(alt) && (
+                    <p className="text-[11px] leading-relaxed text-amber-800 bg-amber-50 rounded-lg p-2">
+                      {alternativeVerificationNotice(alt)}
+                    </p>
+                  )}
+
+                  {alt.metadata?.boardingCaveat && (
                       <p className="text-[11px] text-amber-800 bg-amber-50 p-2 rounded-lg mt-2">
                         {alt.metadata.boardingCaveat}
                       </p>
